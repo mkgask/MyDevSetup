@@ -21,6 +21,7 @@
 - [dev-tools-014-shellcheck-gitignore](dev-tools-014-shellcheck-gitignore.md): ShellCheck binary Git ignore
 - [dev-tools-015-shellcheck-ignore-location](dev-tools-015-shellcheck-ignore-location.md): ShellCheck ignore-file location
 - [dev-tools-016-shellcheck-helper-ignore-implementation](dev-tools-016-shellcheck-helper-ignore-implementation.md): ShellCheck helper-local ignore implementation
+- [dev-tools-017-language-tool-modes](dev-tools-017-language-tool-modes.md): Language-tool install and init modes
 
 ## First setup
 - [first-setup-001-generic-dependencies](first-setup-001-generic-dependencies.md): Generic dependencies
