@@ -516,14 +516,14 @@ decisions:
         引数で明示指定されたツールだけを対象に、ツールの導入・設定と、プロジェクトに宣言された言語・package依存の導入を行う。
         OS packageは対象外とし、first-setupのOS bootstrap境界を維持する。ただし、tool-specific sub-decisionが明示的に許可する場合に限り、プロジェクト内導入手段がないツールのグローバル導入fallbackを認める。
         完了条件は対象に必要な導入・設定コマンドの成功までとし、別途の起動確認やプロジェクト全体のtest/build実行は要求しない。
-        CLIは1つ以上のツール引数を複数受け付け、引数なしではUsageのみを表示してセットアップを実行しない。
+        CLIは明示的な `install` または `init` modeと、1つ以上のツール引数を受け付ける。引数なしではUsageのみを表示してセットアップを実行しない。
         対応言語・ツール、依存manifest、runtime/package manager、具体的なセットアップcommandは本決定では固定しない。
-      status: "⚠️Implementing"
-      link: "records/dev-tools-011-project-language-tool-setup.md"
+      status: "✅️Implementation Approved"
+      link: "records/dev-tools-017-language-tool-modes.md"
       sub_decisions:
         - id: installer-011-26-1-shellcheck-installation
           decision: >
-            `language-tools.sh shell` はShellCheck v0.11.0を、公式prebuilt releaseがあるLinux
+            `language-tools.sh install shell` はShellCheck v0.11.0を、公式prebuilt releaseがあるLinux
             （x86_64、aarch64、armv6hf、riscv64）/macOS（x86_64、aarch64）ではhelperの隣の
             `bin/shellcheck` へプロジェクト内導入する。対象platformに公式local assetがない場合に限り、
             ShellCheckのみ `apt-get`、`dnf`、`yum`、`pacman`、`zypper`、`apk`、`nix`、`brew` の利用可能なmanagerで
@@ -535,7 +535,7 @@ decisions:
 
         - id: installer-011-26-2-shellcheck-agents-guidance
           decision: >
-            `language-tools.sh shell` でShellCheckをlocal install/reuseまたはglobal installできたとき、
+            `language-tools.sh install shell` でShellCheckをlocal install/reuseまたはglobal installできたとき、
             `DEV_TOOLS_AGENTS_PATH`（未設定時は `AGENTS.md`）のMYDEVSETUP DEV TOOLS管理blockへ、
             ShellCheckをshell script lintに使えることと、その環境で実際に使うcommandを冪等に追加または更新する。
             管理blockがない場合は作成し、既存block外のuser contentは変更しない。AGENTS.mdが安全に更新できない、
@@ -547,7 +547,7 @@ decisions:
 
         - id: installer-011-26-3-shellcheck-gitignore
           decision: >
-            `language-tools.sh shell` がShellCheckをhelper隣の `bin/shellcheck` にlocal install/reuseした場合、
+            `language-tools.sh install shell` がShellCheckをhelper隣の `bin/shellcheck` にlocal install/reuseした場合、
             project root内のhelper directoryにある `.gitignore` へ `bin/` を冪等に追加する。
             `.gitignore` がない場合は作成し、既存内容とpermissionを保持する。symlink、非regular file、
             読み書き不能など安全に更新できない場合は明示的に失敗し、導入済みbinaryはrollbackしない。
@@ -555,6 +555,30 @@ decisions:
             ignore fileを変更しない。
           status: "✅️Implementation Approved"
           link: "records/dev-tools-015-shellcheck-ignore-location.md"
+          sub_decisions: []
+
+        - id: installer-011-26-4-language-tool-modes
+          decision: >
+            `language-tools.sh` は `install <tool...>` または `init <tool...>` のみを受け付け、modeを省略した旧形式と
+            mode省略による暗黙のinstallを受け付けない。modeの後に1つ以上のtoolを必須とし、
+            引数なしはUsageのみ、modeだけ・未知のmode/tool・未対応のmode/tool組み合わせは副作用前に非0で失敗する。
+            `install` はtool-specific導入を行い、`init` はtool-specificなプロジェクト初期化を行う。
+            `init` はglobal toolやpackage managerを導入しないが、tool-specific sub-decisionが定めるproject-local依存の導入は許可する。
+          status: "✅️Implementation Approved"
+          sub_decisions: []
+
+        - id: installer-011-26-5-typescript-setup
+          decision: >
+            `install ts` は動作する既存 `pnpm` を再利用し、未導入の場合は既存のNode/npmを前提に
+            `npm install --global pnpm` で導入する。Node.jsの導入、OS package manager、sudo、暗黙のfallbackは行わず、
+            npm不在または導入失敗は明示的に失敗する。
+            `init ts` は既存のpnpmを必須とし、未導入なら `install ts` を案内して失敗する。
+            pnpm project stateを書き込む前に、`packageManager` fieldまたはnpm/yarn/bunのlockfileで別manager利用が示される場合は失敗する。
+            `package.json` がない場合だけ `pnpm init` を実行する。TypeScriptが依存として未宣言なら
+            `pnpm add --save-dev typescript` で追加し、既存依存の種別は変更しない。ローカルcompilerが未導入の場合は
+            `pnpm install --prod=false` で依存を準備する。`tsconfig.json` がない場合だけ `npx tsc --init` を実行し、
+            既存のmanifest/configurationを上書きしない。失敗は非0で明示し、rollback可能なふりをしない。
+          status: "✅️Implementation Approved"
           sub_decisions: []
 
   first-setup:

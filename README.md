@@ -87,13 +87,22 @@ bash .dev/dev-tools.sh init --agent cursor
 
 ## Project language setup
 
-プロジェクト用言語ツールのセットアップには `.dev/language-tools.sh` を使います。`install.sh` はこのスクリプトを配置しますが、自動実行はしません。引数なしで Usage と利用可能なツールを確認できます。
-
-`shell` を指定すると ShellCheck v0.11.0 をセットアップします。公式リリースがある OS / architecture では `.dev/bin/shellcheck` にプロジェクトローカルで配置します。公式リリースがない場合に限り、利用可能な OS package manager でグローバルに導入します。公式リリースのダウンロードに失敗した場合はエラーで終了し、グローバル導入には切り替えません。
+プロジェクト用言語ツールの導入と初期化には `.dev/language-tools.sh` を使います。`install.sh` はこのスクリプトを配置しますが、自動実行はしません。mode とツールを明示して実行してください。
 
 ```bash
-bash .dev/language-tools.sh shell
+# ShellCheck を導入
+bash .dev/language-tools.sh install shell
 
+# pnpm を利用可能にする（Node.js と npm が必要）
+bash .dev/language-tools.sh install ts
+
+# TypeScript プロジェクトを初期化
+bash .dev/language-tools.sh init ts
+```
+
+`install shell` は ShellCheck v0.11.0 をセットアップします。公式リリースがある OS / architecture では `.dev/bin/shellcheck` にプロジェクトローカルで配置します。公式リリースがない場合に限り、利用可能な OS package manager でグローバルに導入します。公式リリースのダウンロードに失敗した場合はエラーで終了し、グローバル導入には切り替えません。
+
+```bash
 # プロジェクトローカルに導入された場合
 .dev/bin/shellcheck path/to/script.sh
 
@@ -101,6 +110,10 @@ bash .dev/language-tools.sh shell
 shellcheck path/to/script.sh
 ```
 
-プロジェクトローカルに導入・再利用した場合は、既定では `.dev/.gitignore` に `bin/` を追加します。インストール先を変更した場合は、変更後のディレクトリにある `.gitignore` に `bin/` を追加します。セットアップ成功時は AGENTS.md の管理ブロックへ ShellCheck の利用案内と実際の実行 command を登録します。インストール先の `.gitignore` または AGENTS.md を安全に更新できない場合はエラーとなりますが、導入済みの ShellCheck は取り消しません。
+`install ts` は pnpm が未導入の場合に npm でグローバル導入します。Node.js / npm は事前に利用可能である必要があり、このスクリプトは Node.js を導入しません。必要であれば先に `.dev/dev-tools.sh install node` を実行してください。
 
-スクリプトは ShellCheck の実行や PATH / shell 設定の変更を行いません。`shell` 以外の未対応ツールを指定した場合は、Usage とエラーを表示して終了します。共有開発ツールの導入や AI 向けプロジェクト初期化は `.dev/dev-tools.sh install` / `init` が扱います。
+`init ts` は既存の pnpm を使います。`package.json` がない場合は `pnpm init` を実行し、TypeScript が依存にない場合は dev dependency として追加します。ローカル compiler が利用可能になった後、`tsconfig.json` がない場合だけ `npx tsc --init` を実行します。既存の manifest / tsconfig は再作成せず、npm・Yarn・Bun の利用を示す設定や lockfile がある場合は競合を避けるため失敗します。pnpm が未導入の場合は、先に `install ts` を実行してください。
+
+`install shell` は ShellCheck を導入しますが、`init shell` は対応していません。プロジェクトローカルに導入・再利用した場合は、既定では `.dev/.gitignore` に `bin/` を追加します。インストール先を変更した場合は、変更後のディレクトリにある `.gitignore` に `bin/` を追加します。セットアップ成功時は AGENTS.md の管理ブロックへ ShellCheck の利用案内と実際の実行 command を登録します。インストール先の `.gitignore` または AGENTS.md を安全に更新できない場合はエラーとなりますが、導入済みの ShellCheck は取り消しません。
+
+スクリプトは ShellCheck の実行や PATH / shell 設定の変更を行いません。未対応の mode / tool の組み合わせは Usage とエラーを表示して終了します。共有開発ツールの導入や AI 向けプロジェクト初期化は `.dev/dev-tools.sh install` / `init` が扱います。

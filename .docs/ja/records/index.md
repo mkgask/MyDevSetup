@@ -15,6 +15,7 @@
 - [dev-tools-008-installed-agents-sync](../../../records/dev-tools-008-installed-agents-sync.md): インストール済み AGENTS 情報の同期
 - [dev-tools-009-node-tool-installation](../../../records/dev-tools-009-node-tool-installation.md): Node.js の導入
 - [dev-tools-010-proto-priority-and-dynamic-capability](../../../records/dev-tools-010-proto-priority-and-dynamic-capability.md): proto の優先順位と動的な capability 判定
+- [dev-tools-017-language-tool-modes](../../../records/dev-tools-017-language-tool-modes.md): 言語ツールの導入と初期化 mode
 
 ## 初期セットアップ
 - [first-setup-001-generic-dependencies](../../../records/first-setup-001-generic-dependencies.md): 汎用依存関係
