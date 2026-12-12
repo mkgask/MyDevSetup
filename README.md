@@ -96,8 +96,11 @@ bash .dev/language-tools.sh install shell
 # pnpm を利用可能にする（Node.js と npm が必要）
 bash .dev/language-tools.sh install ts
 
-# TypeScript プロジェクトを初期化
+# workspace root の TypeScript プロジェクトを初期化
 bash .dev/language-tools.sh init ts
+
+# apps/web の TypeScript プロジェクトを初期化
+bash .dev/language-tools.sh init ts apps/web
 ```
 
 `install shell` は ShellCheck v0.11.0 をセットアップします。公式リリースがある OS / architecture では `.dev/bin/shellcheck` にプロジェクトローカルで配置します。公式リリースがない場合に限り、利用可能な OS package manager でグローバルに導入します。公式リリースのダウンロードに失敗した場合はエラーで終了し、グローバル導入には切り替えません。
@@ -112,7 +115,11 @@ shellcheck path/to/script.sh
 
 `install ts` は pnpm が未導入の場合に npm でグローバル導入します。Node.js / npm は事前に利用可能である必要があり、このスクリプトは Node.js を導入しません。必要であれば先に `.dev/dev-tools.sh install node` を実行してください。
 
-`init ts` は既存の pnpm を使います。`package.json` がない場合は `pnpm init` を実行し、TypeScript が依存にない場合は dev dependency として追加します。ローカル compiler が利用可能になった後、`tsconfig.json` がない場合だけ `npx tsc --init` を実行します。既存の manifest / tsconfig は再作成せず、npm・Yarn・Bun の利用を示す設定や lockfile がある場合は競合を避けるため失敗します。pnpm が未導入の場合は、先に `install ts` を実行してください。
+`init ts [path]` は既存の pnpm を使い、path を省略すると current directory、指定すると current directory から解決した target を初期化します。target directory がなければ作成します。workspace root は current directory から最も近い `pnpm-workspace.yaml` がある directory で、見つからない場合は current directory です。workspace file がなければ `apps/*` と `packages/*` を含む既定値を作成し、既存 file は保持します。既存 workspace の package pattern に含まれない target は拒否します。
+
+各 target には `typescript`、`@types/node`、`vitest`、`happy-dom`、`@vitest/coverage-v8` を不足時だけ dev dependency として追加します。workspace root には `tsconfig.base.json` を作成し、target の `tsconfig.json` はその設定を継承して `noEmit: true` と `types: ["node"]` を指定します。`package.json` がない場合は root で `npm init --init-private --yes`、child target で `npm init --yes` を実行します。既存 manifest / config は上書きせず、不足する `test`、`test:watch`、`test:coverage` script を追加します。`test` は npm の生成 placeholder と完全一致する場合のみ `vitest run` に置き換えます。Vitest は Node environment を使い、DOM test は file の先頭に `// @vitest-environment happy-dom` を指定してください。Vitest config は自動作成しません。
+
+workspace root または target の `packageManager` / lockfile が npm・Yarn・Bun を示す場合は、pnpm の状態を書き込む前に失敗します。pnpm が未導入の場合は、先に `install ts` を実行してください。
 
 `install shell` は ShellCheck を導入しますが、`init shell` は対応していません。プロジェクトローカルに導入・再利用した場合は、既定では `.dev/.gitignore` に `bin/` を追加します。インストール先を変更した場合は、変更後のディレクトリにある `.gitignore` に `bin/` を追加します。セットアップ成功時は AGENTS.md の管理ブロックへ ShellCheck の利用案内と実際の実行 command を登録します。インストール先の `.gitignore` または AGENTS.md を安全に更新できない場合はエラーとなりますが、導入済みの ShellCheck は取り消しません。
 

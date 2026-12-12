@@ -564,7 +564,10 @@ decisions:
             引数なしはUsageのみ、modeだけ・未知のmode/tool・未対応のmode/tool組み合わせは副作用前に非0で失敗する。
             `install` はtool-specific導入を行い、`init` はtool-specificなプロジェクト初期化を行う。
             `init` はglobal toolやpackage managerを導入しないが、tool-specific sub-decisionが定めるproject-local依存の導入は許可する。
+            `init ts [path]` は `ts` の後に任意のtarget directory pathを1つ受け付ける。省略時はcurrent working directoryを対象とし、
+            relative pathはcurrent working directory基準で解決する。追加引数は副作用前に非0で失敗する。
           status: "✅️Implementation Approved"
+          link: "records/dev-tools-019-typescript-workspace-bootstrap.md"
           sub_decisions: []
 
         - id: installer-011-26-5-typescript-setup
@@ -573,12 +576,33 @@ decisions:
             `npm install --global pnpm` で導入する。Node.jsの導入、OS package manager、sudo、暗黙のfallbackは行わず、
             npm不在または導入失敗は明示的に失敗する。
             `init ts` は既存のpnpmを必須とし、未導入なら `install ts` を案内して失敗する。
-            pnpm project stateを書き込む前に、`packageManager` fieldまたはnpm/yarn/bunのlockfileで別manager利用が示される場合は失敗する。
-            `package.json` がない場合だけ `pnpm init` を実行する。TypeScriptが依存として未宣言なら
-            `pnpm add --save-dev typescript` で追加し、既存依存の種別は変更しない。ローカルcompilerが未導入の場合は
-            `pnpm install --prod=false` で依存を準備する。`tsconfig.json` がない場合だけ `npx tsc --init` を実行し、
-            既存のmanifest/configurationを上書きしない。失敗は非0で明示し、rollback可能なふりをしない。
+            TypeScriptをdev dependencyとして未宣言なら `pnpm add --save-dev typescript` で追加し、既存依存の種別は変更しない。
+            ローカルcompilerが未導入の場合は `pnpm install --prod=false` で依存を準備する。
+            失敗は非0で明示し、rollback可能なふりをしない。
           status: "✅️Implementation Approved"
+          link: "records/dev-tools-019-typescript-workspace-bootstrap.md"
+          sub_decisions: []
+
+        - id: installer-011-26-6-typescript-workspace-bootstrap
+          decision: >
+            `init ts [path]` はrootを含む各target directoryをTypeScript projectとして初期化する。workspace rootはcurrent working directoryから
+            最も近い `pnpm-workspace.yaml` のあるdirectoryとし、見つからない場合はcurrent working directoryとする。
+            path省略時はcurrent working directory、relative pathはcurrent working directory基準で解決し、targetが存在しない場合は作成する。
+            workspace rootに `pnpm-workspace.yaml` がない場合は `apps/*` と `packages/*` を含むfileを作成する。
+            既存workspace fileは変更せず、targetがそのpackage patternに含まれない場合は明示的に失敗する。
+            workspace rootに `tsconfig.base.json` がない場合は `compilerOptions.noEmit: true` と `types: ["node"]` を持つconfigを作成する。
+            `package.json` がない場合、workspace rootでは `npm init --init-private --yes`、child targetでは `npm init --yes` を実行する。
+            `tsconfig.json` がない場合だけ `npx tsc --init` を実行し、生成したconfigにworkspace root baseへのrelative `extends`、
+            `compilerOptions.noEmit: true`、`types: ["node"]` を設定する。既存manifest/configは上書きしない。
+            workspace rootとtargetの `packageManager` fieldまたはnpm/yarn/bun lockfileで別manager利用が示される場合は、
+            pnpm project stateを書き込む前に失敗する。
+            各targetに `@types/node`、`vitest`、`happy-dom`、`@vitest/coverage-v8` を不足時だけdev dependencyとして追加する。
+            `test`、`test:watch`、`test:coverage` scriptがない場合はそれぞれ `vitest run`、`vitest`、`vitest run --coverage` を追加する。
+            `test` がnpmの生成placeholderと完全一致する場合のみ `vitest run` に置き換え、他の既存scriptは変更しない。
+            Vitestのdefault environmentはNodeとし、Vitest configは自動作成しない。DOM testはfile単位で `happy-dom` を選択する。
+            framework-specific dev server、framework scaffold、TypeScript project referencesは作成しない。
+          status: "✅️Implementation Approved"
+          link: "records/dev-tools-019-typescript-workspace-bootstrap.md"
           sub_decisions: []
 
   first-setup:

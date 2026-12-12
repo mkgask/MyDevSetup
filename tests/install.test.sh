@@ -227,16 +227,16 @@ test_default_helper_deployment_and_dodkit_order() {
 		fail_test 'project language helper should show Usage successfully when no tools are selected'
 		return 1
 	fi
-	[[ "$language_tools_usage" == $'Usage:\n\tlanguage-tools.sh <tool> [tool ...]\n\nAvailable tools:\n\tshell (ShellCheck)' ]] || fail_test 'no-argument invocation should print only Usage' || return 1
+	[[ "$language_tools_usage" == $'Usage:\n\tlanguage-tools.sh install <tool> [tool ...]\n\tlanguage-tools.sh init ts [path]\n\nAvailable tools:\n\tshell (ShellCheck): install\n\tts (pnpm / TypeScript): install, init [path]' ]] || fail_test 'no-argument invocation should print only Usage' || return 1
 
-	if language_tools_output="$(bash "$TARGET_ROOT/.dev/language-tools.sh" python node 2>&1)"; then
+	if language_tools_output="$(bash "$TARGET_ROOT/.dev/language-tools.sh" install python 2>&1)"; then
 		language_tools_status=0
 	else
 		language_tools_status="$?"
 	fi
 	[[ "$language_tools_status" -eq 1 ]] || fail_test 'unsupported tools should fail explicitly' || return 1
 	[[ "$language_tools_output" == *'Usage:'* ]] || fail_test 'argument invocation should show Usage' || return 1
-	[[ "$language_tools_output" == *'Unsupported tool: python'* ]] || fail_test 'argument invocation should reject unsupported tools explicitly' || return 1
+	[[ "$language_tools_output" == *'Unsupported tool for install mode: python'* ]] || fail_test 'argument invocation should reject unsupported tools explicitly' || return 1
 
 	assert_contains 'copilot' "$DODKIT_LOG" 'forward DODKit target argument' || return 1
 	assert_contains '--custom-flag' "$DODKIT_LOG" 'forward DODKit custom argument' || return 1

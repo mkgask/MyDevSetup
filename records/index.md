@@ -22,6 +22,8 @@
 - [dev-tools-015-shellcheck-ignore-location](dev-tools-015-shellcheck-ignore-location.md): ShellCheck ignore-file location
 - [dev-tools-016-shellcheck-helper-ignore-implementation](dev-tools-016-shellcheck-helper-ignore-implementation.md): ShellCheck helper-local ignore implementation
 - [dev-tools-017-language-tool-modes](dev-tools-017-language-tool-modes.md): Language-tool install and init modes
+- [dev-tools-018-typescript-monorepo-init](dev-tools-018-typescript-monorepo-init.md): TypeScript monorepo root and child initialization
+- [dev-tools-019-typescript-workspace-bootstrap](dev-tools-019-typescript-workspace-bootstrap.md): TypeScript workspace and test-tool bootstrap
 
 ## First setup
 - [first-setup-001-generic-dependencies](first-setup-001-generic-dependencies.md): Generic dependencies

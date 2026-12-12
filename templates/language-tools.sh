@@ -11,11 +11,12 @@ MANAGED_BLOCK_END='<!-- END MYDEVSETUP DEV TOOLS -->'
 print_usage() {
 	cat <<'USAGE'
 Usage:
-	language-tools.sh <install|init> <tool> [tool ...]
+	language-tools.sh install <tool> [tool ...]
+	language-tools.sh init ts [path]
 
 Available tools:
 	shell (ShellCheck): install
-	ts (pnpm / TypeScript): install, init
+	ts (pnpm / TypeScript): install, init [path]
 USAGE
 }
 
@@ -665,10 +666,17 @@ install_pnpm() {
 
 read_package_metadata() {
 	local metadata_key="$1"
+	local package_file="$2"
+	shift 2
 
 	node -e '
 		const fs = require("fs");
-		const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
+		const packageFile = process.argv[2];
+		const manifest = JSON.parse(fs.readFileSync(packageFile, "utf8"));
+
+		if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) {
+			process.exit(2);
+		}
 
 		switch (process.argv[1]) {
 			case "package-manager":
@@ -680,25 +688,67 @@ read_package_metadata() {
 					process.exit(2);
 				}
 				break;
-			case "typescript-declared": {
+			case "missing-dependencies": {
 				const sections = ["dependencies", "devDependencies"];
-				const isDeclared = sections.some((section) => {
+				const requiredDependencies = process.argv.slice(3);
+				for (const section of sections) {
 					const dependencies = manifest[section];
-					return dependencies && Object.prototype.hasOwnProperty.call(dependencies, "typescript");
-				});
-				process.stdout.write(isDeclared ? "yes" : "no");
+					if (dependencies !== undefined && (!dependencies || typeof dependencies !== "object" || Array.isArray(dependencies))) {
+						process.exit(2);
+					}
+				}
+				const missingDependencies = requiredDependencies.filter((dependency) =>
+					!sections.some((section) => Object.prototype.hasOwnProperty.call(manifest[section] || {}, dependency))
+				);
+				process.stdout.write(missingDependencies.join("\n"));
+				break;
+			}
+			case "ensure-vitest-scripts": {
+				let scripts = manifest.scripts;
+				if (scripts === undefined) {
+					scripts = {};
+					manifest.scripts = scripts;
+				} else if (!scripts || typeof scripts !== "object" || Array.isArray(scripts)) {
+					process.exit(2);
+				}
+
+				const generatedTestPlaceholder = "echo \"Error: no test specified\" && exit 1";
+				const desiredScripts = {
+					test: "vitest run",
+					"test:watch": "vitest",
+					"test:coverage": "vitest run --coverage",
+				};
+				let changed = false;
+				for (const [name, value] of Object.entries(desiredScripts)) {
+					if (!Object.prototype.hasOwnProperty.call(scripts, name) || (name === "test" && scripts.test === generatedTestPlaceholder)) {
+						scripts[name] = value;
+						changed = true;
+					}
+				}
+				if (changed) {
+					fs.writeFileSync(packageFile, `${JSON.stringify(manifest, null, 2)}\n`);
+				}
 				break;
 			}
 			default:
 				process.exit(2);
 		}
-	' "$metadata_key"
+	' "$metadata_key" "$package_file" "$@"
 }
 
 validate_typescript_project_paths() {
+	local workspace_root="$1"
+	local target_directory="$2"
 	local project_path=""
+	local -a project_paths=(
+		"$workspace_root/pnpm-workspace.yaml"
+		"$workspace_root/tsconfig.base.json"
+		"$workspace_root/package.json"
+		"$target_directory/package.json"
+		"$target_directory/tsconfig.json"
+	)
 
-	for project_path in package.json tsconfig.json; do
+	for project_path in "${project_paths[@]}"; do
 		if [[ -L "$project_path" ]]; then
 			log_error "Cannot safely initialize TypeScript project through a symlink: $project_path"
 			return 1
@@ -710,7 +760,84 @@ validate_typescript_project_paths() {
 	done
 }
 
+find_typescript_workspace_root() {
+	local search_directory="$1"
+
+	while :; do
+		if [[ -e "$search_directory/pnpm-workspace.yaml" || -L "$search_directory/pnpm-workspace.yaml" ]]; then
+			printf '%s' "$search_directory"
+			return 0
+		fi
+		if [[ "$search_directory" == "/" ]]; then
+			break
+		fi
+		search_directory="${search_directory%/*}"
+		[[ -n "$search_directory" ]] || search_directory="/"
+	done
+
+	printf '%s' "$1"
+}
+
+resolve_typescript_target_directory() {
+	local requested_path="$1"
+	local candidate_path=""
+	local existing_directory=""
+	local physical_directory=""
+	local suffix=""
+	local path_component=""
+
+	if ! candidate_path="$(node -e 'process.stdout.write(require("path").resolve(process.cwd(), process.argv[1]));' "$requested_path")"; then
+		log_error "Could not resolve the TypeScript target path: $requested_path"
+		return 1
+	fi
+
+	existing_directory="$candidate_path"
+	while [[ ! -d "$existing_directory" ]]; do
+		if [[ -e "$existing_directory" || -L "$existing_directory" ]]; then
+			log_error "The TypeScript target path is not a directory: $existing_directory"
+			return 1
+		fi
+		if [[ "$existing_directory" == "/" ]]; then
+			log_error "Could not resolve an existing parent directory for the TypeScript target: $requested_path"
+			return 1
+		fi
+
+		path_component="${existing_directory##*/}"
+		suffix="$path_component${suffix:+/$suffix}"
+		existing_directory="${existing_directory%/*}"
+		[[ -n "$existing_directory" ]] || existing_directory="/"
+	done
+
+	if ! physical_directory="$(cd -- "$existing_directory" && pwd -P)"; then
+		log_error "Could not resolve the physical parent directory for the TypeScript target: $requested_path"
+		return 1
+	fi
+
+	if [[ -n "$suffix" ]]; then
+		printf '%s/%s' "${physical_directory%/}" "$suffix"
+	else
+		printf '%s' "$physical_directory"
+	fi
+}
+
+typescript_target_is_within_workspace() {
+	local workspace_root="$1"
+	local target_directory="$2"
+
+	if [[ "$target_directory" == "$workspace_root" ]]; then
+		return 0
+	fi
+	if [[ "$workspace_root" == "/" ]]; then
+		[[ "$target_directory" == /* ]]
+		return
+	fi
+
+	[[ "$target_directory" == "$workspace_root/"* ]]
+}
+
 validate_typescript_package_manager() {
+	local project_directory="$1"
+	local project_description="$2"
 	local package_manager=""
 	local lockfile=""
 	local -a foreign_lockfiles=(
@@ -722,17 +849,17 @@ validate_typescript_package_manager() {
 	)
 
 	for lockfile in "${foreign_lockfiles[@]}"; do
-		if [[ -e "$lockfile" || -L "$lockfile" ]]; then
-			log_error "The project contains a lockfile for another package manager: $lockfile"
+		if [[ -e "$project_directory/$lockfile" || -L "$project_directory/$lockfile" ]]; then
+			log_error "The $project_description contains a lockfile for another package manager: $project_directory/$lockfile"
 			return 1
 		fi
 	done
 
-	if [[ ! -e package.json ]]; then
+	if [[ ! -e "$project_directory/package.json" ]]; then
 		return 0
 	fi
-	if ! package_manager="$(read_package_metadata package-manager 2>&1)"; then
-		log_error "Could not inspect packageManager in package.json: $package_manager"
+	if ! package_manager="$(read_package_metadata package-manager "$project_directory/package.json" 2>&1)"; then
+		log_error "Could not inspect packageManager in $project_directory/package.json: $package_manager"
 		return 1
 	fi
 
@@ -740,54 +867,204 @@ validate_typescript_package_manager() {
 		""|pnpm|pnpm@*)
 			;;
 		*)
-			log_error "The project uses another package manager ($package_manager); refusing to initialize with pnpm"
+			log_error "The $project_description uses another package manager ($package_manager); refusing to initialize with pnpm"
 			return 1
 			;;
 	esac
 }
 
-ensure_typescript_dependency() {
-	local dependency_status=""
-	local -a pnpm_add_arguments=(add --save-dev)
+validate_typescript_workspace_membership() {
+	local workspace_root="$1"
+	local target_directory="$2"
+	local relative_target=""
+	local workspace_filter=""
+	local package_file="$target_directory/package.json"
+	local filter_output=""
+	local filter_status=0
+	local temporary_manifest_created=0
 
-	if ! dependency_status="$(read_package_metadata typescript-declared 2>&1)"; then
-		log_error "Could not inspect TypeScript dependencies in package.json: $dependency_status"
-		return 1
+	if [[ "$workspace_root" == "$target_directory" ]]; then
+		return 0
 	fi
 
-	case "$dependency_status" in
-		yes)
-			;;
-		no)
-			if [[ -f pnpm-workspace.yaml ]]; then
-				pnpm_add_arguments+=(--workspace-root)
-			fi
-			pnpm_add_arguments+=(typescript)
-			if ! pnpm "${pnpm_add_arguments[@]}"; then
-				log_error "Could not add TypeScript as a project dev dependency"
-				return 1
-			fi
-			;;
-		*)
-			log_error "Could not determine whether TypeScript is declared in package.json"
-			return 1
-			;;
-	esac
+	if [[ "$workspace_root" == "/" ]]; then
+		relative_target="${target_directory#/}"
+	else
+		relative_target="${target_directory#"$workspace_root"/}"
+	fi
+	if [[ -z "$relative_target" || "$relative_target" == "$target_directory" ]]; then
+		log_error "Could not derive the workspace-relative path for TypeScript target: $target_directory"
+		return 1
+	fi
+	workspace_filter="./$relative_target"
 
-	if [[ ! -x node_modules/.bin/tsc ]]; then
-		if ! pnpm install --prod=false; then
-			log_error "Could not install project dependencies with pnpm"
+	if [[ ! -e "$package_file" ]]; then
+		if ! printf '%s\n' '{"name":"mydevsetup-workspace-target-validation"}' > "$package_file"; then
+			log_error "Could not check whether the target is included in pnpm-workspace.yaml: $target_directory"
+			return 1
+		fi
+		temporary_manifest_created=1
+	fi
+
+	if filter_output="$(cd -- "$workspace_root" && pnpm --filter "$workspace_filter" --fail-if-no-match exec node --version 2>&1)"; then
+		filter_status=0
+	else
+		filter_status="$?"
+	fi
+
+	if [[ "$temporary_manifest_created" -eq 1 ]]; then
+		if ! rm -f -- "$package_file"; then
+			log_error "Could not remove the temporary workspace validation manifest: $package_file"
 			return 1
 		fi
 	fi
 
-	if [[ ! -x node_modules/.bin/tsc ]]; then
-		log_error "The project TypeScript compiler is not available after pnpm setup"
+	if [[ "$filter_status" -ne 0 ]]; then
+		log_error "Target directory is not covered by the pnpm workspace patterns: $target_directory"
+		if [[ -n "$filter_output" ]]; then
+			printf '%s\n' "$filter_output" >&2
+		fi
+		return 1
+	fi
+}
+
+ensure_typescript_dependencies() {
+	local workspace_root="$1"
+	local target_directory="$2"
+	local missing_dependencies_output=""
+	local dependency=""
+	local executable=""
+	local needs_install=0
+	local -a required_dependencies=(
+		typescript
+		@types/node
+		vitest
+		happy-dom
+		@vitest/coverage-v8
+	)
+	local -a missing_dependencies=()
+	local -a pnpm_add_arguments=(add --save-dev)
+
+	if ! missing_dependencies_output="$(read_package_metadata missing-dependencies "$target_directory/package.json" "${required_dependencies[@]}" 2>&1)"; then
+		log_error "Could not inspect project dependencies in $target_directory/package.json: $missing_dependencies_output"
+		return 1
+	fi
+
+	if [[ -n "$missing_dependencies_output" ]]; then
+		while IFS= read -r dependency; do
+			[[ -n "$dependency" ]] && missing_dependencies+=("$dependency")
+		done <<< "$missing_dependencies_output"
+	fi
+
+	if ((${#missing_dependencies[@]} > 0)); then
+		if [[ "$target_directory" == "$workspace_root" ]]; then
+			pnpm_add_arguments+=(--workspace-root)
+		fi
+		pnpm_add_arguments+=("${missing_dependencies[@]}")
+		if ! (cd -- "$target_directory" && pnpm "${pnpm_add_arguments[@]}"); then
+			log_error "Could not add missing TypeScript and test dependencies to $target_directory"
+			return 1
+		fi
+	fi
+
+	for executable in tsc vitest; do
+		if [[ ! -x "$target_directory/node_modules/.bin/$executable" && ! -x "$workspace_root/node_modules/.bin/$executable" ]]; then
+			needs_install=1
+		fi
+	done
+
+	if [[ "$needs_install" -eq 1 ]]; then
+		if ! (cd -- "$target_directory" && pnpm install --prod=false); then
+			log_error "Could not install project dependencies with pnpm in $target_directory"
+			return 1
+		fi
+	fi
+
+	for executable in tsc vitest; do
+		if [[ ! -x "$target_directory/node_modules/.bin/$executable" && ! -x "$workspace_root/node_modules/.bin/$executable" ]]; then
+			log_error "The project $executable command is not available after pnpm setup in $target_directory"
+			return 1
+		fi
+	done
+}
+
+ensure_typescript_base_config() {
+	local workspace_root="$1"
+	local base_config="$workspace_root/tsconfig.base.json"
+
+	if [[ -e "$base_config" ]]; then
+		return 0
+	fi
+
+	if ! printf '%s\n' \
+		'{' \
+		'  "compilerOptions": {' \
+		'    "noEmit": true,' \
+		'    "types": ["node"]' \
+		'  }' \
+		'}' > "$base_config"; then
+		log_error "Could not create the shared TypeScript config: $base_config"
+		return 1
+	fi
+}
+
+ensure_typescript_project_config() {
+	local workspace_root="$1"
+	local target_directory="$2"
+	local target_config="$target_directory/tsconfig.json"
+	local configuration_error=""
+
+	if [[ -e "$target_config" ]]; then
+		return 0
+	fi
+
+	if ! (cd -- "$target_directory" && npx tsc --init); then
+		log_error "npx tsc --init failed in $target_directory"
+		return 1
+	fi
+	if [[ -L "$target_config" || ! -f "$target_config" ]]; then
+		log_error "npx tsc --init completed without creating a regular tsconfig.json in $target_directory"
+		return 1
+	fi
+
+	if ! configuration_error="$(node -e '
+		const fs = require("fs");
+		const path = require("path");
+		const targetDirectory = process.argv[1];
+		const workspaceRoot = process.argv[2];
+		let baseConfig = path.relative(targetDirectory, path.join(workspaceRoot, "tsconfig.base.json")).split(path.sep).join("/");
+		if (!baseConfig.startsWith(".")) {
+			baseConfig = `./${baseConfig}`;
+		}
+		const configuration = {
+			extends: baseConfig,
+			compilerOptions: {
+				noEmit: true,
+				types: ["node"],
+			},
+		};
+		fs.writeFileSync(path.join(targetDirectory, "tsconfig.json"), `${JSON.stringify(configuration, null, 2)}\n`);
+	' "$target_directory" "$workspace_root" 2>&1)"; then
+		log_error "Could not configure the generated TypeScript project config in $target_directory: $configuration_error"
+		return 1
+	fi
+}
+
+ensure_typescript_test_scripts() {
+	local target_directory="$1"
+	local script_error=""
+
+	if ! script_error="$(read_package_metadata ensure-vitest-scripts "$target_directory/package.json" 2>&1)"; then
+		log_error "Could not add Vitest scripts to $target_directory/package.json: $script_error"
 		return 1
 	fi
 }
 
 init_typescript() {
+	local requested_path="$1"
+	local current_directory=""
+	local workspace_root=""
+	local target_directory=""
 	local pnpm_version=""
 
 	if ! command -v pnpm >/dev/null 2>&1; then
@@ -802,53 +1079,101 @@ init_typescript() {
 		log_error "Node.js is required for TypeScript project initialization"
 		return 1
 	fi
-	if ! command -v npx >/dev/null 2>&1; then
-		log_error "npx is required for TypeScript project initialization"
+
+	if ! current_directory="$(pwd -P)"; then
+		log_error "Could not resolve the current directory for TypeScript initialization"
+		return 1
+	fi
+	workspace_root="$(find_typescript_workspace_root "$current_directory")"
+	if ! target_directory="$(resolve_typescript_target_directory "$requested_path")"; then
+		return 1
+	fi
+	if ! typescript_target_is_within_workspace "$workspace_root" "$target_directory"; then
+		log_error "The TypeScript target must be inside the workspace root $workspace_root: $target_directory"
 		return 1
 	fi
 
-	if ! validate_typescript_project_paths; then
+	if ! validate_typescript_project_paths "$workspace_root" "$target_directory"; then
 		return 1
 	fi
-	if ! validate_typescript_package_manager; then
+	if ! validate_typescript_package_manager "$workspace_root" "workspace root"; then
+		return 1
+	fi
+	if [[ "$target_directory" != "$workspace_root" ]] && ! validate_typescript_package_manager "$target_directory" "target project"; then
 		return 1
 	fi
 
-	if [[ ! -e package.json ]]; then
-		if ! pnpm init; then
-			log_error "pnpm init failed"
+	if [[ ! -e "$target_directory/package.json" ]] && ! command -v npm >/dev/null 2>&1; then
+		log_error "npm is required to initialize a missing package.json"
+		return 1
+	fi
+	if [[ ! -e "$target_directory/tsconfig.json" ]] && ! command -v npx >/dev/null 2>&1; then
+		log_error "npx is required to initialize a missing tsconfig.json"
+		return 1
+	fi
+
+	if ! mkdir -p -- "$target_directory"; then
+		log_error "Could not create the TypeScript target directory: $target_directory"
+		return 1
+	fi
+
+	if [[ ! -e "$workspace_root/pnpm-workspace.yaml" && ! -L "$workspace_root/pnpm-workspace.yaml" ]]; then
+		if ! printf '%s\n' \
+			'packages:' \
+			"  - 'apps/*'" \
+			"  - 'packages/*'" > "$workspace_root/pnpm-workspace.yaml"; then
+			log_error "Could not create the pnpm workspace file: $workspace_root/pnpm-workspace.yaml"
 			return 1
 		fi
-		if [[ ! -f package.json || -L package.json ]]; then
-			log_error "pnpm init completed without creating a regular package.json"
-			return 1
-		fi
 	fi
-
-	if ! validate_typescript_package_manager; then
-		return 1
-	fi
-	if ! ensure_typescript_dependency; then
+	if [[ -L "$workspace_root/pnpm-workspace.yaml" || ! -f "$workspace_root/pnpm-workspace.yaml" || ! -r "$workspace_root/pnpm-workspace.yaml" ]]; then
+		log_error "Cannot safely read the pnpm workspace file: $workspace_root/pnpm-workspace.yaml"
 		return 1
 	fi
 
-	if [[ ! -e tsconfig.json ]]; then
-		if ! npx tsc --init; then
-			log_error "npx tsc --init failed"
+	if ! validate_typescript_workspace_membership "$workspace_root" "$target_directory"; then
+		return 1
+	fi
+	if ! ensure_typescript_base_config "$workspace_root"; then
+		return 1
+	fi
+
+	if [[ ! -e "$target_directory/package.json" ]]; then
+		local -a npm_init_arguments=(init --yes)
+		if [[ "$target_directory" == "$workspace_root" ]]; then
+			npm_init_arguments=(init --init-private --yes)
+		fi
+		if ! (cd -- "$target_directory" && npm "${npm_init_arguments[@]}"); then
+			log_error "npm init failed in $target_directory"
 			return 1
 		fi
-		if [[ ! -f tsconfig.json || -L tsconfig.json ]]; then
-			log_error "npx tsc --init completed without creating a regular tsconfig.json"
+		if [[ ! -f "$target_directory/package.json" || -L "$target_directory/package.json" ]]; then
+			log_error "npm init completed without creating a regular package.json in $target_directory"
 			return 1
 		fi
 	fi
 
-	log_success "Initialized the TypeScript project with pnpm $pnpm_version"
+	if ! validate_typescript_package_manager "$target_directory" "target project"; then
+		return 1
+	fi
+	if ! ensure_typescript_dependencies "$workspace_root" "$target_directory"; then
+		return 1
+	fi
+
+	if ! ensure_typescript_project_config "$workspace_root" "$target_directory"; then
+		return 1
+	fi
+	if ! ensure_typescript_test_scripts "$target_directory"; then
+		return 1
+	fi
+
+	log_success "Initialized the TypeScript project at $target_directory with pnpm $pnpm_version"
 }
 
 main() {
 	local mode=""
 	local requested_tool=""
+	local target_path=""
 	local helper_directory="${BASH_SOURCE[0]%/*}"
 	local operating_system=""
 	local architecture=""
@@ -878,54 +1203,71 @@ main() {
 		return 1
 	fi
 
-	for requested_tool in "$@"; do
-		case "$mode:$requested_tool" in
-			install:shell|install:ts|init:ts)
-				;;
-			*)
+	if [[ "$mode" == "init" ]]; then
+		requested_tool="$1"
+		if [[ "$requested_tool" != "ts" ]]; then
 				print_usage
-				log_error "Unsupported tool for $mode mode: $requested_tool"
+				log_error "Unsupported tool for init mode: $requested_tool"
 				return 1
-				;;
-		esac
-
-		if [[ "$requested_tool" == "shell" ]]; then
-			has_shell_tool=1
 		fi
-	done
+		if (($# > 2)); then
+				print_usage
+				log_error "init ts accepts at most one target directory path"
+				return 1
+		fi
+		target_path="${2:-.}"
+	else
+		for requested_tool in "$@"; do
+				case "$requested_tool" in
+					shell|ts)
+						;;
+					*)
+						print_usage
+						log_error "Unsupported tool for install mode: $requested_tool"
+						return 1
+						;;
+				esac
+
+				if [[ "$requested_tool" == "shell" ]]; then
+					has_shell_tool=1
+				fi
+		done
+	fi
 
 	if [[ "$mode" == "install" && "$has_shell_tool" -eq 1 ]]; then
 		if [[ "$helper_directory" == "${BASH_SOURCE[0]}" ]]; then
-			helper_directory="."
+				helper_directory="."
 		fi
 		if ! helper_directory="$(cd -- "$helper_directory" && pwd -P)"; then
-			log_error "Could not resolve the language-tools helper directory"
-			return 1
+				log_error "Could not resolve the language-tools helper directory"
+				return 1
 		fi
 
 		if ! operating_system="$(uname -s)" || ! architecture="$(uname -m)"; then
-			log_error "Could not determine the operating system and architecture for ShellCheck"
-			return 1
+				log_error "Could not determine the operating system and architecture for ShellCheck"
+				return 1
 		fi
 	fi
 
+	if [[ "$mode" == "init" ]]; then
+		if ! init_typescript "$target_path"; then
+				return 1
+		fi
+		return 0
+	fi
+
 	for requested_tool in "$@"; do
-		case "$mode:$requested_tool" in
-			install:shell)
-				if ! install_shellcheck "$helper_directory" "$operating_system" "$architecture"; then
-					return 1
-				fi
-				;;
-			install:ts)
-				if ! install_pnpm; then
-					return 1
-				fi
-				;;
-			init:ts)
-				if ! init_typescript; then
-					return 1
-				fi
-				;;
+		case "$requested_tool" in
+				shell)
+					if ! install_shellcheck "$helper_directory" "$operating_system" "$architecture"; then
+						return 1
+					fi
+					;;
+				ts)
+					if ! install_pnpm; then
+						return 1
+					fi
+					;;
 		esac
 	done
 }

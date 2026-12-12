@@ -16,6 +16,8 @@
 - [dev-tools-009-node-tool-installation](../../../records/dev-tools-009-node-tool-installation.md): Node.js の導入
 - [dev-tools-010-proto-priority-and-dynamic-capability](../../../records/dev-tools-010-proto-priority-and-dynamic-capability.md): proto の優先順位と動的な capability 判定
 - [dev-tools-017-language-tool-modes](../../../records/dev-tools-017-language-tool-modes.md): 言語ツールの導入と初期化 mode
+- [dev-tools-018-typescript-monorepo-init](../../../records/dev-tools-018-typescript-monorepo-init.md): TypeScript monorepo root と子 app の初期化
+- [dev-tools-019-typescript-workspace-bootstrap](../../../records/dev-tools-019-typescript-workspace-bootstrap.md): TypeScript workspace と test tooling の初期化
 
 ## 初期セットアップ
 - [first-setup-001-generic-dependencies](../../../records/first-setup-001-generic-dependencies.md): 汎用依存関係

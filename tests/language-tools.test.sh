@@ -5,6 +5,7 @@ set -euo pipefail
 TESTS_DIRECTORY="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIRECTORY="$(cd -- "$TESTS_DIRECTORY/.." && pwd)"
 HELPER_TEMPLATE_PATH="$PROJECT_DIRECTORY/templates/language-tools.sh"
+SYSTEM_NODE_COMMAND="$(command -v node || true)"
 TEST_ROOT="$(mktemp -d)"
 PASS_COUNT=0
 
@@ -48,6 +49,16 @@ assert_not_contains() {
 
 	if grep -Fq -- "$unexpected" "$file_path"; then
 		printf '[FAIL] %s\nunexpected: %s\n' "$description" "$unexpected" >&2
+		return 1
+	fi
+}
+
+assert_valid_json() {
+	local file_path="$1"
+	local description="$2"
+
+	if ! "$SYSTEM_NODE_COMMAND" -e 'JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));' "$file_path"; then
+		printf '[FAIL] %s\ninvalid JSON: %s\n' "$description" "$file_path" >&2
 		return 1
 	fi
 }
@@ -138,13 +149,17 @@ install_command_mocks() {
 
 install_typescript_command_mocks() {
 	local npm_status="${1:-0}"
-	local typescript_declared="${2:-no}"
-	local package_manager_value="${3:-}"
+	local filter_status="${2:-0}"
+
+	if [[ -z "$SYSTEM_NODE_COMMAND" ]]; then
+		fail_test 'Node.js is required to exercise TypeScript initialization'
+		return 1
+	fi
 
 	export MOCK_NPM_STATUS="$npm_status"
-	export MOCK_TYPESCRIPT_DECLARED="$typescript_declared"
-	export MOCK_PACKAGE_MANAGER_VALUE="$package_manager_value"
+	export MOCK_PNPM_FILTER_STATUS="$filter_status"
 	export MOCK_NPX_STATUS="${MOCK_NPX_STATUS:-0}"
+	export SYSTEM_NODE_COMMAND
 
 	write_mock_command "$MOCK_BIN/pnpm-installed" \
 		'printf "pnpm %s\n" "$*" >> "$MOCK_LOG"' \
@@ -153,31 +168,46 @@ install_typescript_command_mocks() {
 
 	write_mock_command "$MOCK_BIN/npm" \
 		'printf "npm %s\n" "$*" >> "$MOCK_LOG"' \
-		'[[ "$*" == "install --global pnpm" ]] || exit 2' \
-		'[[ "$MOCK_NPM_STATUS" -eq 0 ]] || exit "$MOCK_NPM_STATUS"' \
-		'cp "$MOCK_BIN/pnpm-installed" "$MOCK_BIN/pnpm"' \
-		'chmod +x "$MOCK_BIN/pnpm"'
+		'case "$*" in' \
+		'	"install --global pnpm")' \
+		'		[[ "$MOCK_NPM_STATUS" -eq 0 ]] || exit "$MOCK_NPM_STATUS"' \
+		'		cp "$MOCK_BIN/pnpm-installed" "$MOCK_BIN/pnpm"' \
+		'		chmod +x "$MOCK_BIN/pnpm"' \
+		'		;;' \
+		'	"init --init-private --yes")' \
+		'		[[ ! -e package.json ]] || exit 3' \
+		'		printf "%s\n" "{\"name\":\"fixture\",\"private\":true}" > package.json' \
+		'		;;' \
+		'	"init --yes")' \
+		'		[[ ! -e package.json ]] || exit 3' \
+		'		printf "%s\n" "{\"name\":\"fixture\"}" > package.json' \
+		'		;;' \
+		'	*) exit 2 ;;' \
+		'esac'
 
 	write_mock_command "$MOCK_BIN/pnpm" \
 		'printf "pnpm %s\n" "$*" >> "$MOCK_LOG"' \
 		'case "${1:-}" in' \
 		'	--version) printf "10.2.0\n" ;;' \
-		'	init)' \
-		'		[[ ! -e package.json ]] || exit 3' \
-		'		printf "%s\n" "{\"name\":\"fixture\"}" > package.json' \
-		'		;;' \
 		'	add)' \
-		'		[[ "$*" == "add --save-dev typescript" || "$*" == "add --save-dev --workspace-root typescript" ]] || exit 4' \
-		'		printf "%s\n" "{\"name\":\"fixture\",\"devDependencies\":{\"typescript\":\"5.0.0\"}}" > package.json' \
+		'		shift' \
+		'		[[ "${1:-}" == "--save-dev" ]] || exit 4' \
+		'		shift' \
+		'		if [[ "${1:-}" == "--workspace-root" ]]; then shift; fi' \
+		'		(($# > 0)) || exit 4' \
+		'		"$SYSTEM_NODE_COMMAND" -e "const fs=require(\"fs\"); const path=require(\"path\"); const file=path.join(process.cwd(),\"package.json\"); const manifest=JSON.parse(fs.readFileSync(file,\"utf8\")); manifest.devDependencies=manifest.devDependencies||{}; for (const name of process.argv.slice(1)) manifest.devDependencies[name]=\"1.0.0\"; fs.writeFileSync(file, JSON.stringify(manifest,null,2)+\"\\n\");" "$@"' \
 		'		mkdir -p node_modules/.bin' \
-		'		printf "%s\n" "#!/usr/bin/env bash" "exit 0" > node_modules/.bin/tsc' \
-		'		chmod +x node_modules/.bin/tsc' \
+		'		for executable in tsc vitest; do printf "%s\n" "#!/usr/bin/env bash" "exit 0" > "node_modules/.bin/$executable"; chmod +x "node_modules/.bin/$executable"; done' \
 		'		;;' \
 		'	install)' \
-		'		[[ "$*" == "install --prod=false" ]] || exit 5' \
+		'		[[ "${2:-}" == "--prod=false" ]] || exit 5' \
 		'		mkdir -p node_modules/.bin' \
-		'		printf "%s\n" "#!/usr/bin/env bash" "exit 0" > node_modules/.bin/tsc' \
-		'		chmod +x node_modules/.bin/tsc' \
+		'		for executable in tsc vitest; do printf "%s\n" "#!/usr/bin/env bash" "exit 0" > "node_modules/.bin/$executable"; chmod +x "node_modules/.bin/$executable"; done' \
+		'		;;' \
+		'	--filter)' \
+		'		[[ "${3:-}" == "--fail-if-no-match" && "${4:-}" == "exec" && "${5:-}" == "node" && "${6:-}" == "--version" ]] || exit 6' \
+		'		[[ "$MOCK_PNPM_FILTER_STATUS" -eq 0 ]] || exit "$MOCK_PNPM_FILTER_STATUS"' \
+		'		"$SYSTEM_NODE_COMMAND" --version' \
 		'		;;' \
 		'	*) exit 2 ;;' \
 		'esac'
@@ -191,13 +221,7 @@ install_typescript_command_mocks() {
 		'printf "%s\n" "{\"compilerOptions\":{}}" > tsconfig.json'
 
 	write_mock_command "$MOCK_BIN/node" \
-		'[[ "${1:-}" == "-e" ]] || exit 2' \
-		'lookup="${3:-}"' \
-		'case "$lookup" in' \
-		'	package-manager) printf "%s" "$MOCK_PACKAGE_MANAGER_VALUE" ;;' \
-		'	typescript-declared) printf "%s" "$MOCK_TYPESCRIPT_DECLARED" ;;' \
-		'	*) exit 2 ;;' \
-		'esac'
+		'exec "$SYSTEM_NODE_COMMAND" "$@"'
 }
 
 run_helper() {
@@ -214,7 +238,7 @@ test_no_arguments_print_usage_only() {
 	install_command_mocks Linux x86_64
 
 	output="$(run_helper)"
-	assert_equal $'Usage:\n\tlanguage-tools.sh <install|init> <tool> [tool ...]\n\nAvailable tools:\n\tshell (ShellCheck): install\n\tts (pnpm / TypeScript): install, init' "$output" 'no-argument invocation should print only Usage' || return 1
+	assert_equal $'Usage:\n\tlanguage-tools.sh install <tool> [tool ...]\n\tlanguage-tools.sh init ts [path]\n\nAvailable tools:\n\tshell (ShellCheck): install\n\tts (pnpm / TypeScript): install, init [path]' "$output" 'no-argument invocation should print only Usage' || return 1
 	[[ ! -e "$HELPER_DIRECTORY/bin" ]] || fail_test 'Usage-only invocation should not create an installation directory' || return 1
 	[[ ! -e "$HELPER_DIRECTORY/.gitignore" ]] || fail_test 'Usage-only invocation should not change helper .gitignore' || return 1
 	assert_not_contains 'MYDEVSETUP DEV TOOLS' "$PROJECT_AGENTS_PATH" 'Usage-only invocation should not change AGENTS.md' || return 1
@@ -641,15 +665,31 @@ test_init_ts_creates_only_missing_project_setup() {
 	install_typescript_command_mocks
 
 	if ! run_helper init ts > "$OUTPUT_LOG" 2>&1; then
-		fail_test "init ts should initialize a new TypeScript project: $(<"$OUTPUT_LOG")"
+		fail_test "init ts should initialize a workspace-root TypeScript project: $(<"$OUTPUT_LOG")"
 		return 1
 	fi
 
-	[[ -f "$PROJECT_ROOT/package.json" ]] || fail_test 'pnpm init should create package.json' || return 1
+	[[ -f "$PROJECT_ROOT/package.json" ]] || fail_test 'npm init should create package.json' || return 1
+	[[ -f "$PROJECT_ROOT/pnpm-workspace.yaml" ]] || fail_test 'init ts should create the default workspace file' || return 1
+	[[ -f "$PROJECT_ROOT/tsconfig.base.json" ]] || fail_test 'init ts should create the shared TypeScript config' || return 1
 	[[ -x "$PROJECT_ROOT/node_modules/.bin/tsc" ]] || fail_test 'TypeScript should be installed as a project dependency' || return 1
 	[[ -f "$PROJECT_ROOT/tsconfig.json" ]] || fail_test 'npx tsc --init should create tsconfig.json' || return 1
-	assert_contains 'pnpm init' "$MOCK_LOG" 'missing package.json should trigger pnpm init' || return 1
-	assert_contains 'pnpm add --save-dev typescript' "$MOCK_LOG" 'TypeScript should be added as a dev dependency when missing' || return 1
+	assert_valid_json "$PROJECT_ROOT/package.json" 'workspace-root package.json should remain valid JSON' || return 1
+	assert_valid_json "$PROJECT_ROOT/tsconfig.base.json" 'shared tsconfig should be valid JSON' || return 1
+	assert_valid_json "$PROJECT_ROOT/tsconfig.json" 'workspace-root tsconfig should be valid JSON' || return 1
+	assert_contains 'npm init --init-private --yes' "$MOCK_LOG" 'a new workspace-root manifest should use private npm initialization' || return 1
+	assert_contains 'pnpm add --save-dev --workspace-root typescript @types/node vitest happy-dom @vitest/coverage-v8' "$MOCK_LOG" 'the workspace root should receive all required dev dependencies' || return 1
+	assert_contains "  - 'apps/*'" "$PROJECT_ROOT/pnpm-workspace.yaml" 'the default workspace should include apps' || return 1
+	assert_contains "  - 'packages/*'" "$PROJECT_ROOT/pnpm-workspace.yaml" 'the default workspace should include packages' || return 1
+	assert_contains '"private": true' "$PROJECT_ROOT/package.json" 'a new workspace-root manifest should be private' || return 1
+	assert_contains '"extends": "./tsconfig.base.json"' "$PROJECT_ROOT/tsconfig.json" 'the root TypeScript config should extend the shared config' || return 1
+	assert_contains '"noEmit": true' "$PROJECT_ROOT/tsconfig.base.json" 'the shared TypeScript config should suppress JavaScript output' || return 1
+	assert_contains '"types": [' "$PROJECT_ROOT/tsconfig.base.json" 'the shared config should explicitly configure Node types' || return 1
+	assert_contains '"noEmit": true' "$PROJECT_ROOT/tsconfig.json" 'the target TypeScript config should suppress JavaScript output' || return 1
+	assert_contains '"node"' "$PROJECT_ROOT/tsconfig.json" 'the target TypeScript config should include Node types' || return 1
+	assert_contains '"test": "vitest run"' "$PROJECT_ROOT/package.json" 'the test script should use Vitest' || return 1
+	assert_contains '"test:watch": "vitest"' "$PROJECT_ROOT/package.json" 'the watch script should use Vitest' || return 1
+	assert_contains '"test:coverage": "vitest run --coverage"' "$PROJECT_ROOT/package.json" 'the coverage script should use Vitest' || return 1
 	assert_contains 'npx tsc --init' "$MOCK_LOG" 'missing tsconfig.json should use npx tsc --init' || return 1
 	assert_not_contains 'npm install --global pnpm' "$MOCK_LOG" 'init ts must not install pnpm' || return 1
 }
@@ -678,38 +718,47 @@ test_init_ts_requires_pnpm_without_installing_it() {
 test_init_ts_preserves_existing_manifest_and_configuration() {
 	local package_snapshot=""
 	local tsconfig_snapshot=""
+	local base_config_snapshot=""
 	local package_json=""
 	local tsconfig_json=""
+	local base_config=""
 
 	prepare_fixture init-ts-existing
 	install_command_mocks Linux x86_64
-	install_typescript_command_mocks 0 yes pnpm@10.2.0
+	install_typescript_command_mocks
 	package_json="$PROJECT_ROOT/package.json"
 	tsconfig_json="$PROJECT_ROOT/tsconfig.json"
-	printf '%s\n' '{"name":"existing","packageManager":"pnpm@10.2.0","devDependencies":{"typescript":"5.0.0"}}' > "$package_json"
+	base_config="$PROJECT_ROOT/tsconfig.base.json"
+	printf '%s\n' '{"name":"existing","packageManager":"pnpm@10.2.0","devDependencies":{"typescript":"5.0.0"},"scripts":{"build":"tsc"}}' > "$package_json"
 	printf '%s\n' '{"compilerOptions":{"strict":true}}' > "$tsconfig_json"
+	printf '%s\n' '{"compilerOptions":{"module":"commonjs"}}' > "$base_config"
 	mkdir -p "$PROJECT_ROOT/node_modules/.bin"
 	printf '%s\n' '#!/usr/bin/env bash' 'exit 0' > "$PROJECT_ROOT/node_modules/.bin/tsc"
 	chmod +x "$PROJECT_ROOT/node_modules/.bin/tsc"
-	package_snapshot="$FIXTURE_ROOT/package.before"
 	tsconfig_snapshot="$FIXTURE_ROOT/tsconfig.before"
-	cp "$package_json" "$package_snapshot"
+	base_config_snapshot="$FIXTURE_ROOT/tsconfig-base.before"
 	cp "$tsconfig_json" "$tsconfig_snapshot"
+	cp "$base_config" "$base_config_snapshot"
 
 	if ! run_helper init ts > "$OUTPUT_LOG" 2>&1; then
-		fail_test "init ts should be idempotent for an existing setup: $(<"$OUTPUT_LOG")"
+		fail_test "init ts should extend an existing setup without overwriting it: $(<"$OUTPUT_LOG")"
 		return 1
 	fi
+
+	package_snapshot="$FIXTURE_ROOT/package.after-first-init"
+	cp "$package_json" "$package_snapshot"
 
 	if ! run_helper init ts > "$OUTPUT_LOG" 2>&1; then
 		fail_test 'repeated init ts should succeed'
 		return 1
 	fi
 
-	cmp -s "$package_snapshot" "$package_json" || fail_test 'init ts should preserve an existing package.json' || return 1
+	cmp -s "$package_snapshot" "$package_json" || fail_test 'repeated init ts should not change an initialized package.json' || return 1
 	cmp -s "$tsconfig_snapshot" "$tsconfig_json" || fail_test 'init ts should preserve an existing tsconfig.json' || return 1
-	assert_not_contains 'pnpm init' "$MOCK_LOG" 'existing package.json should not be reinitialized' || return 1
-	assert_not_contains 'pnpm add ' "$MOCK_LOG" 'existing TypeScript dependency should not be moved or re-added' || return 1
+	cmp -s "$base_config_snapshot" "$base_config" || fail_test 'init ts should preserve an existing shared tsconfig' || return 1
+	assert_not_contains 'npm init ' "$MOCK_LOG" 'existing package.json should not be reinitialized' || return 1
+	assert_contains 'pnpm add --save-dev --workspace-root @types/node vitest happy-dom @vitest/coverage-v8' "$MOCK_LOG" 'only missing dev dependencies should be added' || return 1
+	assert_contains '"build": "tsc"' "$package_json" 'existing scripts should be preserved' || return 1
 	assert_not_contains 'pnpm install ' "$MOCK_LOG" 'installed local TypeScript should not trigger package installation' || return 1
 	assert_not_contains 'npx ' "$MOCK_LOG" 'existing tsconfig.json should not be regenerated' || return 1
 }
@@ -717,8 +766,8 @@ test_init_ts_preserves_existing_manifest_and_configuration() {
 test_init_ts_installs_declared_typescript_before_running_npx() {
 	prepare_fixture init-ts-install-declared
 	install_command_mocks Linux x86_64
-	install_typescript_command_mocks 0 yes pnpm@10.2.0
-	printf '%s\n' '{"name":"existing","packageManager":"pnpm@10.2.0","devDependencies":{"typescript":"5.0.0"}}' > "$PROJECT_ROOT/package.json"
+	install_typescript_command_mocks
+	printf '%s\n' '{"name":"existing","packageManager":"pnpm@10.2.0","devDependencies":{"typescript":"5.0.0","@types/node":"22.0.0","vitest":"2.0.0","happy-dom":"15.0.0","@vitest/coverage-v8":"2.0.0"}}' > "$PROJECT_ROOT/package.json"
 
 	if ! run_helper init ts > "$OUTPUT_LOG" 2>&1; then
 		fail_test "init ts should install declared TypeScript before npx: $(<"$OUTPUT_LOG")"
@@ -737,7 +786,7 @@ test_init_ts_rejects_foreign_package_manager_before_side_effects() {
 
 	prepare_fixture init-ts-foreign-manager
 	install_command_mocks Linux x86_64
-	install_typescript_command_mocks 0 no npm@10.0.0
+	install_typescript_command_mocks
 	printf '%s\n' '{"name":"existing","packageManager":"npm@10.0.0"}' > "$PROJECT_ROOT/package.json"
 	printf '%s\n' '{}' > "$PROJECT_ROOT/package-lock.json"
 	package_snapshot="$FIXTURE_ROOT/package.before"
@@ -752,9 +801,183 @@ test_init_ts_rejects_foreign_package_manager_before_side_effects() {
 	[[ "$status" -eq 1 ]] || fail_test 'init ts should reject a project managed by another package manager' || return 1
 	[[ "$output" == *'another package manager'* ]] || fail_test 'package manager conflict should be reported explicitly' || return 1
 	cmp -s "$package_snapshot" "$PROJECT_ROOT/package.json" || fail_test 'conflict rejection should preserve package.json' || return 1
-	assert_not_contains 'pnpm init' "$MOCK_LOG" 'conflict rejection should precede pnpm init' || return 1
+	assert_not_contains 'npm init ' "$MOCK_LOG" 'conflict rejection should precede npm init' || return 1
 	assert_not_contains 'pnpm add ' "$MOCK_LOG" 'conflict rejection should precede dependency changes' || return 1
 	assert_not_contains 'npx ' "$MOCK_LOG" 'conflict rejection should precede tsconfig generation' || return 1
+	[[ ! -e "$PROJECT_ROOT/pnpm-workspace.yaml" ]] || fail_test 'manager conflicts should be detected before workspace creation' || return 1
+}
+
+test_init_ts_bootstraps_child_target() {
+	local child_target=""
+	local child_manifest=""
+
+	prepare_fixture init-ts-child
+	install_command_mocks Linux x86_64
+	install_typescript_command_mocks
+	child_target="$PROJECT_ROOT/apps/web"
+	child_manifest="$child_target/package.json"
+
+	if ! run_helper init ts apps/web > "$OUTPUT_LOG" 2>&1; then
+		fail_test "init ts should bootstrap a child workspace target: $(<"$OUTPUT_LOG")"
+		return 1
+	fi
+
+	[[ -d "$child_target" ]] || fail_test 'a missing target directory should be created' || return 1
+	[[ -f "$PROJECT_ROOT/pnpm-workspace.yaml" ]] || fail_test 'child initialization should create the default workspace file' || return 1
+	[[ -f "$PROJECT_ROOT/tsconfig.base.json" ]] || fail_test 'child initialization should create the shared root config' || return 1
+	[[ -f "$child_manifest" ]] || fail_test 'npm init should create the child manifest' || return 1
+	[[ -f "$child_target/tsconfig.json" ]] || fail_test 'npx should create the child TypeScript config' || return 1
+	[[ -x "$child_target/node_modules/.bin/tsc" ]] || fail_test 'the child target should receive its TypeScript dependencies' || return 1
+	assert_valid_json "$child_manifest" 'child package.json should remain valid JSON' || return 1
+	assert_valid_json "$child_target/tsconfig.json" 'child tsconfig should be valid JSON' || return 1
+	[[ ! -e "$PROJECT_ROOT/package.json" ]] || fail_test 'child initialization should not create a root package manifest' || return 1
+	assert_contains 'npm init --yes' "$MOCK_LOG" 'a new child manifest should use non-private npm initialization' || return 1
+	assert_contains 'pnpm --filter ./apps/web --fail-if-no-match exec node --version' "$MOCK_LOG" 'child targets should be checked against workspace patterns' || return 1
+	assert_contains 'pnpm add --save-dev typescript @types/node vitest happy-dom @vitest/coverage-v8' "$MOCK_LOG" 'the child should receive the selected dev dependencies' || return 1
+	assert_not_contains '"private": true' "$child_manifest" 'child package manifests should not be marked private automatically' || return 1
+	assert_contains '"extends": "../../tsconfig.base.json"' "$child_target/tsconfig.json" 'child TypeScript config should extend the root config' || return 1
+	assert_contains '"test:coverage": "vitest run --coverage"' "$child_manifest" 'child package scripts should include coverage testing' || return 1
+	assert_not_contains 'vitest.config' "$MOCK_LOG" 'initialization should not generate a Vitest config' || return 1
+}
+
+test_init_ts_preserves_workspace_file_and_rejects_unmatched_target() {
+	local workspace_file=""
+	local workspace_snapshot=""
+	local child_manifest=""
+	local output=""
+	local status=0
+
+	prepare_fixture init-ts-workspace-mismatch
+	install_command_mocks Linux x86_64
+	install_typescript_command_mocks 0 1
+	workspace_file="$PROJECT_ROOT/pnpm-workspace.yaml"
+	workspace_snapshot="$FIXTURE_ROOT/workspace.before"
+	child_manifest="$PROJECT_ROOT/apps/web/package.json"
+	printf '%s\n' 'packages:' '  - "packages/*"' > "$workspace_file"
+	cp "$workspace_file" "$workspace_snapshot"
+
+	if output="$(run_helper init ts apps/web 2>&1)"; then
+		status=0
+	else
+		status="$?"
+	fi
+
+	[[ "$status" -eq 1 ]] || fail_test 'targets outside workspace patterns should fail' || return 1
+	[[ "$output" == *'workspace'* ]] || fail_test 'workspace mismatch should be reported explicitly' || return 1
+	cmp -s "$workspace_snapshot" "$workspace_file" || fail_test 'existing workspace configuration should be preserved' || return 1
+	[[ ! -e "$child_manifest" ]] || fail_test 'workspace mismatch should be detected before npm init' || return 1
+	assert_not_contains 'npm init ' "$MOCK_LOG" 'workspace mismatch should precede manifest initialization' || return 1
+	assert_not_contains 'pnpm add ' "$MOCK_LOG" 'workspace mismatch should precede dependency changes' || return 1
+}
+
+test_init_ts_replaces_only_the_npm_test_placeholder() {
+	local package_json=""
+
+	prepare_fixture init-ts-test-scripts
+	install_command_mocks Linux x86_64
+	install_typescript_command_mocks
+	package_json="$PROJECT_ROOT/package.json"
+	printf '%s\n' '{"name":"existing","packageManager":"pnpm@10.2.0","scripts":{"test":"echo \"Error: no test specified\" && exit 1","build":"tsc"}}' > "$package_json"
+
+	if ! run_helper init ts > "$OUTPUT_LOG" 2>&1; then
+		fail_test "init ts should add Vitest scripts and replace npm's placeholder: $(<"$OUTPUT_LOG")"
+		return 1
+	fi
+
+	assert_contains '"test": "vitest run"' "$package_json" 'npm generated placeholder should be replaced by Vitest' || return 1
+	assert_contains '"test:watch": "vitest"' "$package_json" 'missing watch script should be added' || return 1
+	assert_contains '"test:coverage": "vitest run --coverage"' "$package_json" 'missing coverage script should be added' || return 1
+	assert_contains '"build": "tsc"' "$package_json" 'unrelated existing scripts should be preserved' || return 1
+	assert_not_contains 'Error: no test specified' "$package_json" 'the npm placeholder should not remain' || return 1
+}
+
+test_init_ts_rejects_root_package_manager_conflict_for_child() {
+	local output=""
+	local status=0
+	local root_manifest=""
+
+	prepare_fixture init-ts-child-foreign-root
+	install_command_mocks Linux x86_64
+	install_typescript_command_mocks
+	root_manifest="$PROJECT_ROOT/package.json"
+	printf '%s\n' 'packages:' '  - "apps/*"' > "$PROJECT_ROOT/pnpm-workspace.yaml"
+	printf '%s\n' '{"name":"root","packageManager":"yarn@4.0.0"}' > "$root_manifest"
+
+	if output="$(run_helper init ts apps/web 2>&1)"; then
+		status=0
+	else
+		status="$?"
+	fi
+
+	[[ "$status" -eq 1 ]] || fail_test 'child initialization should reject a foreign root package manager' || return 1
+	[[ "$output" == *'another package manager'* ]] || fail_test 'root manager conflict should be reported explicitly' || return 1
+	[[ ! -e "$PROJECT_ROOT/apps" ]] || fail_test 'root manager conflict should be detected before creating the child directory' || return 1
+	assert_not_contains 'npm init ' "$MOCK_LOG" 'root manager conflict should precede npm init' || return 1
+	assert_not_contains 'pnpm add ' "$MOCK_LOG" 'root manager conflict should precede dependency changes' || return 1
+}
+
+test_init_ts_rejects_extra_path_arguments_before_side_effects() {
+	local output=""
+	local status=0
+
+	prepare_fixture init-ts-extra-arguments
+	install_command_mocks Linux x86_64
+	install_typescript_command_mocks
+
+	if output="$(run_helper init ts apps/web extra 2>&1)"; then
+		status=0
+	else
+		status="$?"
+	fi
+
+	[[ "$status" -eq 1 ]] || fail_test 'init ts should reject more than one target path' || return 1
+	[[ "$output" == *'at most one target directory path'* ]] || fail_test 'extra arguments should be reported explicitly' || return 1
+	assert_not_contains 'pnpm ' "$MOCK_LOG" 'invalid target arguments should fail before package-manager commands' || return 1
+	[[ ! -e "$PROJECT_ROOT/pnpm-workspace.yaml" ]] || fail_test 'invalid target arguments should not create a workspace file' || return 1
+}
+
+test_init_ts_preserves_custom_test_script() {
+	local package_json=""
+
+	prepare_fixture init-ts-custom-test
+	install_command_mocks Linux x86_64
+	install_typescript_command_mocks
+	package_json="$PROJECT_ROOT/package.json"
+	printf '%s\n' '{"name":"existing","packageManager":"pnpm@10.2.0","scripts":{"test":"node custom-test.js","test:watch":"custom-watch","build":"tsc"}}' > "$package_json"
+
+	if ! run_helper init ts > "$OUTPUT_LOG" 2>&1; then
+		fail_test "init ts should preserve user scripts: $(<"$OUTPUT_LOG")"
+		return 1
+	fi
+
+	assert_contains '"test": "node custom-test.js"' "$package_json" 'custom test scripts should not be replaced' || return 1
+	assert_contains '"test:watch": "custom-watch"' "$package_json" 'existing watch scripts should not be replaced' || return 1
+	assert_contains '"test:coverage": "vitest run --coverage"' "$package_json" 'missing coverage scripts should be added' || return 1
+	assert_contains '"build": "tsc"' "$package_json" 'unrelated scripts should remain unchanged' || return 1
+}
+
+test_init_ts_rejects_targets_outside_workspace_root() {
+	local outside_target=""
+	local output=""
+	local status=0
+
+	prepare_fixture init-ts-outside-workspace
+	install_command_mocks Linux x86_64
+	install_typescript_command_mocks
+	outside_target="$FIXTURE_ROOT/outside"
+
+	if output="$(run_helper init ts ../outside 2>&1)"; then
+		status=0
+	else
+		status="$?"
+	fi
+
+	[[ "$status" -eq 1 ]] || fail_test 'targets outside the workspace root should fail' || return 1
+	[[ "$output" == *'must be inside the workspace root'* ]] || fail_test 'out-of-root targets should be reported explicitly' || return 1
+	[[ ! -e "$outside_target" ]] || fail_test 'out-of-root targets should not be created' || return 1
+	[[ ! -e "$PROJECT_ROOT/pnpm-workspace.yaml" ]] || fail_test 'out-of-root targets should fail before workspace creation' || return 1
+	assert_not_contains 'pnpm add ' "$MOCK_LOG" 'out-of-root targets should fail before dependency changes' || return 1
+	assert_not_contains 'pnpm --filter ' "$MOCK_LOG" 'out-of-root targets should fail before workspace validation' || return 1
 }
 
 run_test() {
@@ -794,5 +1017,12 @@ run_test 'init ts requires pnpm without installing it' test_init_ts_requires_pnp
 run_test 'init ts preserves existing manifest and configuration' test_init_ts_preserves_existing_manifest_and_configuration
 run_test 'init ts installs declared TypeScript before running npx' test_init_ts_installs_declared_typescript_before_running_npx
 run_test 'init ts rejects foreign package manager before side effects' test_init_ts_rejects_foreign_package_manager_before_side_effects
+run_test 'init ts bootstraps a child target' test_init_ts_bootstraps_child_target
+run_test 'init ts preserves workspace configuration and rejects unmatched targets' test_init_ts_preserves_workspace_file_and_rejects_unmatched_target
+run_test 'init ts replaces only the npm test placeholder' test_init_ts_replaces_only_the_npm_test_placeholder
+run_test 'init ts rejects root package-manager conflicts for child targets' test_init_ts_rejects_root_package_manager_conflict_for_child
+run_test 'init ts rejects extra target arguments before side effects' test_init_ts_rejects_extra_path_arguments_before_side_effects
+run_test 'init ts preserves custom test scripts' test_init_ts_preserves_custom_test_script
+run_test 'init ts rejects targets outside the workspace root' test_init_ts_rejects_targets_outside_workspace_root
 
 printf 'Passed %d language-tools tests.\n' "$PASS_COUNT"
