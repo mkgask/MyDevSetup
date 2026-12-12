@@ -103,11 +103,7 @@ bash .dev/language-tools.sh init ts
 bash .dev/language-tools.sh init ts apps/web
 ```
 
-`install shell` は ShellCheck v0.11.0 をセットアップします。公式リリースがある OS / architecture では `.dev/bin/shellcheck` にプロジェクトローカルで配置します。公式リリースがない場合に限り、利用可能な OS package manager でグローバルに導入します。公式リリースのダウンロードに失敗した場合はエラーで終了し、グローバル導入には切り替えません。
-
-# TypeScript プロジェクトを初期化
-bash .dev/language-tools.sh init ts
-```
+### shell
 
 `install shell` は ShellCheck v0.11.0 をセットアップします。公式リリースがある OS / architecture では `.dev/bin/shellcheck` にプロジェクトローカルで配置します。公式リリースがない場合に限り、利用可能な OS package manager でグローバルに導入します。公式リリースのダウンロードに失敗した場合はエラーで終了し、グローバル導入には切り替えません。
 
@@ -117,6 +113,16 @@ bash .dev/language-tools.sh init ts
 
 # グローバル導入にフォールバックした場合
 shellcheck path/to/script.sh
+```
+
+### ts
+
+```bash
+.dev/language-tools.sh install ts
+
+.dev/language-tools.sh init ts
+
+.dev/language-tools.sh init ts path/to/apps-or-packages
 ```
 
 `install ts` は pnpm が未導入の場合に npm でグローバル導入します。Node.js / npm は事前に利用可能である必要があり、このスクリプトは Node.js を導入しません。必要であれば先に `.dev/dev-tools.sh install node` を実行してください。
