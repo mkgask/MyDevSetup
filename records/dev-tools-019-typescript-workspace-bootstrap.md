@@ -78,3 +78,14 @@ Append rules:
 - Current conclusion: The implementation matches the selected root/child bootstrap contract and introduces no additional binding constraints.
 - Promotion to DECISIONS.yml: No additional decision changes were required; the implementation remains within `installer-011-26-4-language-tool-modes`, `installer-011-26-5-typescript-setup`, and `installer-011-26-6-typescript-workspace-bootstrap`.
 - Evidence / references: `DECISIONS.yml`; `README.md`; `templates/language-tools.sh`; `tests/language-tools.test.sh`; `tests/install.test.sh`; `bash tests/language-tools.test.sh`; `bash tests/install.test.sh`; `templates/bin/shellcheck --severity=warning`; `bash -n`; `git diff --check`; [pnpm filtering](https://pnpm.io/10.x/filtering); [npm init](https://docs.npmjs.com/cli/v11/commands/npm-init/).
+
+### Entry 0004 (2026-12-12T23:19:51+09:00)
+- Why now: Investigate the Bash syntax error reported while running `init ts`.
+- Findings / trade-offs:
+  - The failure was in the helper source, not the invocation: duplicated and incomplete code blocks made Bash parse JavaScript as shell and left the TypeScript initialization and CLI dispatch blocks inconsistent.
+  - Related duplicate fragments in the language-tools tests and decision file were removed, restoring the promoted contract and valid YAML without changing its active constraints.
+  - Added an explicit `bash -n` regression test for the helper template.
+  - Validation passed: 33 language-tools tests, 18 installer tests, ShellCheck at warning severity, Bash syntax checks, decision YAML parsing, and `git diff --check`.
+- Current conclusion: The helper again parses and passes the root/child bootstrap and installer checks; no new binding constraints were introduced.
+- Promotion to DECISIONS.yml: No new decision changes. The existing language-tool and TypeScript workspace decisions remain implementation approved.
+- Evidence / references: `DECISIONS.yml`; `templates/language-tools.sh`; `tests/language-tools.test.sh`; `tests/install.test.sh`; `bash -n templates/language-tools.sh`; `bash -n tests/language-tools.test.sh`; `templates/bin/shellcheck --severity=warning templates/language-tools.sh tests/language-tools.test.sh`; `bash tests/language-tools.test.sh`; `bash tests/install.test.sh`; `ruby -e 'require "yaml"; YAML.load_file("DECISIONS.yml", aliases: true)'`; `git diff --check`.
