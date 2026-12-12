@@ -17,6 +17,11 @@ Usage:
 Available tools:
 	shell (ShellCheck): install
 	ts (pnpm / TypeScript): install, init [path]
+	language-tools.sh <install|init> <tool> [tool ...]
+
+Available tools:
+	shell (ShellCheck): install
+	ts (pnpm / TypeScript): install, init
 USAGE
 }
 
@@ -678,6 +683,10 @@ read_package_metadata() {
 			process.exit(2);
 		}
 
+	node -e '
+		const fs = require("fs");
+		const manifest = JSON.parse(fs.readFileSync("package.json", "utf8"));
+
 		switch (process.argv[1]) {
 			case "package-manager":
 				if (manifest.packageManager === undefined) {
@@ -728,6 +737,13 @@ read_package_metadata() {
 				if (changed) {
 					fs.writeFileSync(packageFile, `${JSON.stringify(manifest, null, 2)}\n`);
 				}
+			case "typescript-declared": {
+				const sections = ["dependencies", "devDependencies"];
+				const isDeclared = sections.some((section) => {
+					const dependencies = manifest[section];
+					return dependencies && Object.prototype.hasOwnProperty.call(dependencies, "typescript");
+				});
+				process.stdout.write(isDeclared ? "yes" : "no");
 				break;
 			}
 			default:
@@ -749,6 +765,13 @@ validate_typescript_project_paths() {
 	)
 
 	for project_path in "${project_paths[@]}"; do
+	' "$metadata_key"
+}
+
+validate_typescript_project_paths() {
+	local project_path=""
+
+	for project_path in package.json tsconfig.json; do
 		if [[ -L "$project_path" ]]; then
 			log_error "Cannot safely initialize TypeScript project through a symlink: $project_path"
 			return 1
@@ -838,6 +861,7 @@ typescript_target_is_within_workspace() {
 validate_typescript_package_manager() {
 	local project_directory="$1"
 	local project_description="$2"
+validate_typescript_package_manager() {
 	local package_manager=""
 	local lockfile=""
 	local -a foreign_lockfiles=(
@@ -851,6 +875,8 @@ validate_typescript_package_manager() {
 	for lockfile in "${foreign_lockfiles[@]}"; do
 		if [[ -e "$project_directory/$lockfile" || -L "$project_directory/$lockfile" ]]; then
 			log_error "The $project_description contains a lockfile for another package manager: $project_directory/$lockfile"
+		if [[ -e "$lockfile" || -L "$lockfile" ]]; then
+			log_error "The project contains a lockfile for another package manager: $lockfile"
 			return 1
 		fi
 	done
@@ -860,6 +886,11 @@ validate_typescript_package_manager() {
 	fi
 	if ! package_manager="$(read_package_metadata package-manager "$project_directory/package.json" 2>&1)"; then
 		log_error "Could not inspect packageManager in $project_directory/package.json: $package_manager"
+	if [[ ! -e package.json ]]; then
+		return 0
+	fi
+	if ! package_manager="$(read_package_metadata package-manager 2>&1)"; then
+		log_error "Could not inspect packageManager in package.json: $package_manager"
 		return 1
 	fi
 
@@ -868,6 +899,7 @@ validate_typescript_package_manager() {
 			;;
 		*)
 			log_error "The $project_description uses another package manager ($package_manager); refusing to initialize with pnpm"
+			log_error "The project uses another package manager ($package_manager); refusing to initialize with pnpm"
 			return 1
 			;;
 	esac
@@ -1056,6 +1088,43 @@ ensure_typescript_test_scripts() {
 
 	if ! script_error="$(read_package_metadata ensure-vitest-scripts "$target_directory/package.json" 2>&1)"; then
 		log_error "Could not add Vitest scripts to $target_directory/package.json: $script_error"
+ensure_typescript_dependency() {
+	local dependency_status=""
+	local -a pnpm_add_arguments=(add --save-dev)
+
+	if ! dependency_status="$(read_package_metadata typescript-declared 2>&1)"; then
+		log_error "Could not inspect TypeScript dependencies in package.json: $dependency_status"
+		return 1
+	fi
+
+	case "$dependency_status" in
+		yes)
+			;;
+		no)
+			if [[ -f pnpm-workspace.yaml ]]; then
+				pnpm_add_arguments+=(--workspace-root)
+			fi
+			pnpm_add_arguments+=(typescript)
+			if ! pnpm "${pnpm_add_arguments[@]}"; then
+				log_error "Could not add TypeScript as a project dev dependency"
+				return 1
+			fi
+			;;
+		*)
+			log_error "Could not determine whether TypeScript is declared in package.json"
+			return 1
+			;;
+	esac
+
+	if [[ ! -x node_modules/.bin/tsc ]]; then
+		if ! pnpm install --prod=false; then
+			log_error "Could not install project dependencies with pnpm"
+			return 1
+		fi
+	fi
+
+	if [[ ! -x node_modules/.bin/tsc ]]; then
+		log_error "The project TypeScript compiler is not available after pnpm setup"
 		return 1
 	fi
 }
@@ -1149,6 +1218,43 @@ init_typescript() {
 		fi
 		if [[ ! -f "$target_directory/package.json" || -L "$target_directory/package.json" ]]; then
 			log_error "npm init completed without creating a regular package.json in $target_directory"
+	if ! command -v npx >/dev/null 2>&1; then
+		log_error "npx is required for TypeScript project initialization"
+		return 1
+	fi
+
+	if ! validate_typescript_project_paths; then
+		return 1
+	fi
+	if ! validate_typescript_package_manager; then
+		return 1
+	fi
+
+	if [[ ! -e package.json ]]; then
+		if ! pnpm init; then
+			log_error "pnpm init failed"
+			return 1
+		fi
+		if [[ ! -f package.json || -L package.json ]]; then
+			log_error "pnpm init completed without creating a regular package.json"
+			return 1
+		fi
+	fi
+
+	if ! validate_typescript_package_manager; then
+		return 1
+	fi
+	if ! ensure_typescript_dependency; then
+		return 1
+	fi
+
+	if [[ ! -e tsconfig.json ]]; then
+		if ! npx tsc --init; then
+			log_error "npx tsc --init failed"
+			return 1
+		fi
+		if [[ ! -f tsconfig.json || -L tsconfig.json ]]; then
+			log_error "npx tsc --init completed without creating a regular tsconfig.json"
 			return 1
 		fi
 	fi
@@ -1168,6 +1274,7 @@ init_typescript() {
 	fi
 
 	log_success "Initialized the TypeScript project at $target_directory with pnpm $pnpm_version"
+	log_success "Initialized the TypeScript project with pnpm $pnpm_version"
 }
 
 main() {
@@ -1268,6 +1375,54 @@ main() {
 						return 1
 					fi
 					;;
+	for requested_tool in "$@"; do
+		case "$mode:$requested_tool" in
+			install:shell|install:ts|init:ts)
+				;;
+			*)
+				print_usage
+				log_error "Unsupported tool for $mode mode: $requested_tool"
+				return 1
+				;;
+		esac
+
+		if [[ "$requested_tool" == "shell" ]]; then
+			has_shell_tool=1
+		fi
+	done
+
+	if [[ "$mode" == "install" && "$has_shell_tool" -eq 1 ]]; then
+		if [[ "$helper_directory" == "${BASH_SOURCE[0]}" ]]; then
+			helper_directory="."
+		fi
+		if ! helper_directory="$(cd -- "$helper_directory" && pwd -P)"; then
+			log_error "Could not resolve the language-tools helper directory"
+			return 1
+		fi
+
+		if ! operating_system="$(uname -s)" || ! architecture="$(uname -m)"; then
+			log_error "Could not determine the operating system and architecture for ShellCheck"
+			return 1
+		fi
+	fi
+
+	for requested_tool in "$@"; do
+		case "$mode:$requested_tool" in
+			install:shell)
+				if ! install_shellcheck "$helper_directory" "$operating_system" "$architecture"; then
+					return 1
+				fi
+				;;
+			install:ts)
+				if ! install_pnpm; then
+					return 1
+				fi
+				;;
+			init:ts)
+				if ! init_typescript; then
+					return 1
+				fi
+				;;
 		esac
 	done
 }
