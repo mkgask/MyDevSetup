@@ -115,6 +115,10 @@ bash .dev/language-tools.sh init ts apps/web
 shellcheck path/to/script.sh
 ```
 
+`install shell` は ShellCheck を導入しますが、`init shell` は対応していません。プロジェクトローカルに導入・再利用した場合は、既定では `.dev/.gitignore` に `bin/` を追加します。インストール先を変更した場合は、変更後のディレクトリにある `.gitignore` に `bin/` を追加します。セットアップ成功時は AGENTS.md の管理ブロックへ ShellCheck の利用案内と実際の実行 command を登録します。インストール先の `.gitignore` または AGENTS.md を安全に更新できない場合はエラーとなりますが、導入済みの ShellCheck は取り消しません。
+
+スクリプトは ShellCheck の実行や PATH / shell 設定の変更を行いません。未対応の mode / tool の組み合わせは Usage とエラーを表示して終了します。共有開発ツールの導入や AI 向けプロジェクト初期化は `.dev/dev-tools.sh install` / `init` が扱います。
+
 ### ts
 
 ```bash
@@ -133,7 +137,3 @@ shellcheck path/to/script.sh
 
 workspace root または target の `packageManager` / lockfile が npm・Yarn・Bun を示す場合は、pnpm の状態を書き込む前に失敗します。pnpm が未導入の場合は、先に `install ts` を実行してください。
 `init ts` は既存の pnpm を使います。`package.json` がない場合は `pnpm init` を実行し、TypeScript が依存にない場合は dev dependency として追加します。ローカル compiler が利用可能になった後、`tsconfig.json` がない場合だけ `npx tsc --init` を実行します。既存の manifest / tsconfig は再作成せず、npm・Yarn・Bun の利用を示す設定や lockfile がある場合は競合を避けるため失敗します。pnpm が未導入の場合は、先に `install ts` を実行してください。
-
-`install shell` は ShellCheck を導入しますが、`init shell` は対応していません。プロジェクトローカルに導入・再利用した場合は、既定では `.dev/.gitignore` に `bin/` を追加します。インストール先を変更した場合は、変更後のディレクトリにある `.gitignore` に `bin/` を追加します。セットアップ成功時は AGENTS.md の管理ブロックへ ShellCheck の利用案内と実際の実行 command を登録します。インストール先の `.gitignore` または AGENTS.md を安全に更新できない場合はエラーとなりますが、導入済みの ShellCheck は取り消しません。
-
-スクリプトは ShellCheck の実行や PATH / shell 設定の変更を行いません。未対応の mode / tool の組み合わせは Usage とエラーを表示して終了します。共有開発ツールの導入や AI 向けプロジェクト初期化は `.dev/dev-tools.sh install` / `init` が扱います。
