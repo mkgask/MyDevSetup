@@ -568,7 +568,6 @@ decisions:
             relative pathはcurrent working directory基準で解決する。追加引数は副作用前に非0で失敗する。
           status: "✅️Implementation Approved"
           link: "records/dev-tools-019-typescript-workspace-bootstrap.md"
-          status: "✅️Implementation Approved"
           sub_decisions: []
 
         - id: installer-011-26-5-typescript-setup
@@ -604,12 +603,6 @@ decisions:
             framework-specific dev server、framework scaffold、TypeScript project referencesは作成しない。
           status: "✅️Implementation Approved"
           link: "records/dev-tools-019-typescript-workspace-bootstrap.md"
-            pnpm project stateを書き込む前に、`packageManager` fieldまたはnpm/yarn/bunのlockfileで別manager利用が示される場合は失敗する。
-            `package.json` がない場合だけ `pnpm init` を実行する。TypeScriptが依存として未宣言なら
-            `pnpm add --save-dev typescript` で追加し、既存依存の種別は変更しない。ローカルcompilerが未導入の場合は
-            `pnpm install --prod=false` で依存を準備する。`tsconfig.json` がない場合だけ `npx tsc --init` を実行し、
-            既存のmanifest/configurationを上書きしない。失敗は非0で明示し、rollback可能なふりをしない。
-          status: "✅️Implementation Approved"
           sub_decisions: []
 
   first-setup:
