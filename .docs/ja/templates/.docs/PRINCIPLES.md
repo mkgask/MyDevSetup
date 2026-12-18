@@ -57,6 +57,44 @@
 
 
 ---
+# コード構造
+
+- コードを明確なアーキテクチャ層と機能ドメインに整理すること。以下は最低限の構造例であり、責務と依存関係を明確に保ちながら、アプリケーションに合わせて名前や境界を調整してよい。
+
+```text
+foundation/
+	routes/          # パスを解決し、ルートハンドラーを呼び出す
+	vars/            # インフラが提供する環境変数や設定値にアクセスする
+	config/
+	log/
+	cache/           # アプリケーションからキャッシュを利用する
+routes/
+	any-routes/
+features/
+	any-feature/
+		primitives/    # Entity、Value Object、その他のドメインプリミティブ
+		services/      # 機能がアプリケーションに提供するサービス
+		initialize
+infrastructures/
+	env/             # 環境変数を読み取る
+	cli-args/        # コマンドライン引数を解析する
+	filesystem/
+	databases/
+	network/
+	mail/
+utilities/
+	string/
+	array/
+bootstrap          # アプリケーションの最上位の初期化から終了までの流れを記述する
+entrypoint         # bootstrap を読み込み、アプリケーションを起動する
+```
+
+- `entrypoint` は `bootstrap` の起動を担当し、`bootstrap` は `foundation` を使ってアプリケーションを初期化すること。
+- `foundation/routes` はパスに対応するルートを確定し、`routes/` 内の該当ハンドラーを呼び出すこと。各ルートは、パスの目的を達成するために必要な機能サービスを利用すること。
+- インフラ固有の実装は `infrastructures/` に置くこと。foundation が必要とする環境変数や設定値は、`vars/` および `config/` の責務を通じて提供すること。
+
+
+---
 # テスト
 
 - 主に単体テストと E2E テストを実装し、必要に応じて他の種類のテストも実装すること。

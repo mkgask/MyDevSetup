@@ -63,6 +63,44 @@ However, anything that should be ethically prohibited remains prohibited regardl
 
 
 ---
+# Code Structure
+
+- Organize code into clear architectural layers and functional domains. The following is an illustrative minimum structure; adapt names and boundaries to the application while preserving clear responsibilities and dependencies.
+
+```text
+foundation/
+	routes/          # Resolves paths and invokes route handlers
+	vars/            # Accesses infrastructure-provided environment and configuration values
+	config/
+	log/
+	cache/           # Provides application-level cache access
+routes/
+	any-routes/
+features/
+	any-feature/
+		primitives/    # Entities, value objects, and other domain primitives
+		services/      # Services the feature provides to the application
+		initialize
+infrastructures/
+	env/             # Reads environment variables
+	cli-args/        # Parses command-line arguments
+	filesystem/
+	databases/
+	network/
+	mail/
+utilities/
+	string/
+	array/
+bootstrap          # Describes the application's top-level initialization-to-shutdown flow
+entrypoint         # Loads bootstrap and starts the application
+```
+
+- Keep `entrypoint` responsible for starting `bootstrap`, and let `bootstrap` initialize the application through `foundation`.
+- Let `foundation/routes` resolve a path to a route and invoke the corresponding handler in `routes/`. Each route should use the necessary feature services to fulfill the path's purpose.
+- Keep infrastructure-specific implementations in `infrastructures/`; expose the environment and configuration values needed by the foundation through its `vars/` and `config/` responsibilities.
+
+
+---
 # Tests
 
 - Primarily implement unit tests and E2E tests, implementing other types of tests as needed.
