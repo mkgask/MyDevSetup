@@ -28,12 +28,17 @@ However, anything that should be ethically prohibited remains prohibited regardl
 ---
 # Developments
 
-- Implement a modular structure based on standard, monolithic context boundaries.
-- Decouple the high-level caller from the low-level callee, ensuring the caller focuses solely on flow orchestration.
-- Implement specific logic within the callee, while the caller orchestrates the process by combining these components.
+- Adopt a modular structure and separate concerns by module.
+- Decouple the high-level caller from the low-level callee; the caller should focus exclusively on flow logic.
+- Implement specific processing logic within the callee, while the caller orchestrates and combines these operations.
+- Even if not immediately required, prepare the system from the start to accommodate requirements known at the outset.
 - Organize modules using a matrix structure based on two axes: architectural layers and functional domains.
-- Proactively set up the architecture to accommodate requirements known from the outset.
-- Defer extreme architectural approaches—such as microservices or Vertical Slice Architecture—until the service has successfully launched, demonstrated steady growth, and proven its potential for large-scale deployment.
+- Implement module partitioning based on standard, monolithic context boundaries.
+- Defer extreme partitioning strategies—such as microservices or Vertical Slice Architecture—until the service has successfully grown post-release and large-scale deployment is assured.
+- Do not maintain backward compatibility; instead of adding compatibility layers, fallbacks, or migration paths, remove obsolete code paths.
+- Reject stopgap measures based on mindsets like "it works for now" or "we'll replace it later."
+- Prioritize portability over minimizing specifications. Portability requires independence, idempotency, and ease of modification. However, adopting a broader specification is acceptable if it is expected to provide greater utility without significantly increasing processing complexity or testing overhead.
+- Avoid over-applying YAGNI and churning out specialized code; instead, take known future requirements into account when handling concerns like the separation of concerns and file organization.
 
 
 
@@ -52,7 +57,8 @@ However, anything that should be ethically prohibited remains prohibited regardl
 - Keep nesting levels within the range of 2 to 5 whenever possible.
 - Classes may be used, provided they adhere to these guidelines.
 - Distinguish between known errors that allow for immediate termination and errors that require debugging information.
-- Include Javadoc-style header comments for files, functions, and variables, regardless of the language. Describe what the function does and why it is necessary in the context of related code. Omit details that are self-evident—such as function names, arguments, and return values—unless using a dynamically typed language where types are not explicitly stated in the code.
+- Regardless of the language, include Javadoc-style header comments (such as *doc, PHPDoc, or JSDoc) for files, functions, and variables. Describe what the function does and why it is necessary, explaining its relationship to the associated code. The rationale should be based on the nature of the resulting code rather than the fact that a change was made. Information that is self-evident—such as function names, arguments, and return values—is unnecessary (though it is required in dynamically typed languages ​​where types are not explicitly stated in the code).
+- When there are numbers or symbols indicating a change—such as task numbers or decision numbers—they must not appear in the code (neither in comments nor in the actual code).
 
 
 
@@ -71,12 +77,16 @@ However, anything that should be ethically prohibited remains prohibited regardl
 ---
 # Logs
 
-- System logs and operation logs are output to the same directory, distinguished by the prefixes `sys_` and `op_`.
-- `debug` and `warning` levels go to the system log; `info` goes to the operation log; `error` goes to both.
-- Logs are output simultaneously to the console and files; log separation applies only to files, while the console displays all logs.
-- The standard log format is `[<datetime>] [<loglevel>] <logmessage>`.
-- Include emojis in the log level: ⚪️DEBUG, ✅️ INFO, ⚠️WARNING, ❌️ERROR.
-- Log rotation deletes old files when the retention period exceeds one month or the file count exceeds 1024.
-- Log rotation must be toggleable (ON/OFF), allowing it to be disabled during development and enabled in production.
+- Logs are output to both the console and files.
+- While a log channel is enabled, logs for that channel are output simultaneously to the console and the corresponding file. On the console, all records from enabled channels are displayed sequentially without being separated by `sys-` or `op-` prefixes; channel separation applies only to file output.
+- The standard log format is `[<datetime>] [<loglevel>] [<modulename>] <logmessage>`.
+- Log levels include emojis: `⚪️DEBUG`, `✅️INFO`, `⚠️WARNING`, `❌️ERROR`, `🟦USER`.
+- Log files follow the format `<prefix>-<YYYYMMDD>-<random_id5>.log`. The prefix token is either `sys` or `op`, and `random_id5` consists of exactly five lowercase alphanumeric characters; the system retries if a filename collision occurs.
+- Old files are deleted if the retention period exceeds one month or the number of files exceeds 1,024.
+- Log rotation can be toggled on or off, allowing it to be disabled during development and enabled in production.
+- System logs and user operation logs are output to the same directory but distinguished by the display prefixes `sys-` and `op-`.
+- All logs not classified as internal processing, diagnostic information, audit records, or user operation logs are sent to the system logs.
+- Audit records are sent to the system logs, even if triggered by a user operation.
+- User operation log content includes only the operation performed and its result; common metadata required for the standard log format remains available. `🟦USER` records and results of successful user operations are sent to the user operation logs. For errors caused by user operations, the operation and failure result are sent to the user operation logs, while diagnostic records are sent to the system logs. `🟦USER` logs are not written to the system logs; the output destination is not determined solely by the log level.
 
 

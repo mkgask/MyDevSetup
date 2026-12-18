@@ -131,9 +131,33 @@ shellcheck path/to/script.sh
 
 `install ts` は pnpm が未導入の場合に npm でグローバル導入します。Node.js / npm は事前に利用可能である必要があり、このスクリプトは Node.js を導入しません。必要であれば先に `.dev/dev-tools.sh install node` を実行してください。
 
-`init ts [path]` は既存の pnpm を使い、path を省略すると current directory、指定すると current directory から解決した target を初期化します。target directory がなければ作成します。workspace root は current directory から最も近い `pnpm-workspace.yaml` がある directory で、見つからない場合は current directory です。workspace file がなければ `apps/*` と `packages/*` を含む既定値を作成し、既存 file は保持します。既存 workspace の package pattern に含まれない target は拒否します。
+#### `init ts [path]`
 
-各 target には `typescript`、`@types/node`、`vitest`、`happy-dom`、`@vitest/coverage-v8` を不足時だけ dev dependency として追加します。workspace root には `tsconfig.base.json` を作成し、target の `tsconfig.json` はその設定を継承して `noEmit: true` と `types: ["node"]` を指定します。`package.json` がない場合は root で `npm init --init-private --yes`、child target で `npm init --yes` を実行します。既存 manifest / config は上書きせず、不足する `test`、`test:watch`、`test:coverage` script を追加します。`test` は npm の生成 placeholder と完全一致する場合のみ `vitest run` に置き換えます。Vitest は Node environment を使い、DOM test は file の先頭に `// @vitest-environment happy-dom` を指定してください。Vitest config は自動作成しません。
+`init ts` は既存の pnpm を使って TypeScript の初期設定を行います。pnpm が未導入の場合は、先に `install ts` を実行してください。
 
-workspace root または target の `packageManager` / lockfile が npm・Yarn・Bun を示す場合は、pnpm の状態を書き込む前に失敗します。pnpm が未導入の場合は、先に `install ts` を実行してください。
-`init ts` は既存の pnpm を使います。`package.json` がない場合は `pnpm init` を実行し、TypeScript が依存にない場合は dev dependency として追加します。ローカル compiler が利用可能になった後、`tsconfig.json` がない場合だけ `npx tsc --init` を実行します。既存の manifest / tsconfig は再作成せず、npm・Yarn・Bun の利用を示す設定や lockfile がある場合は競合を避けるため失敗します。pnpm が未導入の場合は、先に `install ts` を実行してください。
+**対象の決まり方**
+
+- `path` を省略すると、current directory が初期化対象です。
+- `path` を指定すると、current directory を基準に解決した directory が対象です。directory がなければ作成します。
+- workspace root は current directory から最も近い `pnpm-workspace.yaml` がある directory です。見つからない場合は current directory です。
+
+**workspace root に用意するもの**
+
+- `pnpm-workspace.yaml` がなければ、`apps/*` と `packages/*` を含む既定値を作成します。既存 file は保持します。
+- target は workspace の package pattern に含まれている必要があります。含まれない場合は初期化に失敗します。
+- `tsconfig.base.json` がなければ、`noEmit: true` と `types: ["node"]` を設定した base config を作成します。
+
+**初期化対象に用意するもの**
+
+- `package.json` がない場合は、target に応じて初期化方法を使い分けます。
+  - workspace root: `npm init --init-private --yes`
+  - child target: `npm init --yes`
+- どの target にも、不足している `typescript`、`@types/node`、`vitest`、`happy-dom`、`@vitest/coverage-v8` を dev dependency として追加します。
+- `tsconfig.json` がなければ `npx tsc --init` を実行し、workspace root の `tsconfig.base.json` を継承する設定にします。`noEmit: true` と `types: ["node"]` も設定します。
+- 不足している `test`、`test:watch`、`test:coverage` script をそれぞれ `vitest run`、`vitest`、`vitest run --coverage` として追加します。
+- Vitest は Node environment を使います。DOM test では file の先頭に `// @vitest-environment happy-dom` を指定してください。Vitest config は自動作成しません。
+
+**既存設定と競合の扱い**
+
+- 既存の workspace file、manifest、config は作り直しません。不足する dependency と script だけを追加します。ただし `test` が npm の生成 placeholder と完全一致する場合に限り、`vitest run` に置き換えます。
+- workspace root または target の `packageManager` / lockfile が npm・Yarn・Bun を示す場合は、pnpm の状態を書き込む前に初期化に失敗します。

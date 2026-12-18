@@ -20,7 +20,7 @@ Its job is to convert a validated discussion result into explicit active decisio
 1. Confirm validation passed.
    Start only after discussion-validation has explicitly accepted the direction and identified what must be promoted or updated.
 2. Choose the correct decision shape.
-   Decide whether the result belongs in an existing decision, a new decision object, or one or more sub-decisions. Split overloaded decisions instead of hiding multiple active rules in one node. Keep descriptive content in the single `decision` field.
+   Decompose every approved constraint into the smallest independently binding decision nodes. Keep each node concise and limited to one independently binding rule; do not combine separate constraints to reduce node count. Add any number of sub-decisions and nesting levels as needed, with no fixed count or depth limit, but do not split a constraint below its independently binding meaning. Keep descriptive content in the single `decision` field.
 3. Promote every newly binding rule.
    Move all implementation-critical constraints from the validated result into `DECISIONS.yml`. Do not leave active rules only in `records/{discussion-id}.md`.
 4. Complete the decision contract.
@@ -35,7 +35,9 @@ Its job is to convert a validated discussion result into explicit active decisio
 ## Guardrails
 - Do not start promotion if discussion-validation is ambiguous or failed.
 - Do not hide new active constraints only in narrative prose.
-- Do not overload one decision when the rules should be separate decision objects or sub-decisions.
+- Keep each decision node as small as possible: one independently binding rule per node.
+- Allow any number of sub-decisions and nesting levels; do not impose fixed count or depth limits.
+- Do not combine independent constraints or split a constraint below its smallest independently binding meaning.
 - Do not reintroduce multi-field descriptive splits in promoted decision entries.
 - Keep `DECISIONS.yml` concise, but not at the cost of omitting rules that would let implementation drift.
 
