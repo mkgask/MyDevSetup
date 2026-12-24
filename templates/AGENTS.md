@@ -38,4 +38,5 @@
 - `codegraph`: `codegraph` - Maps code to tests, breakage, affected flows, and business-logic risk.
 - `uv`: `uv`
 - `serena`: `serena`
+- `podman-compose`: `podman-compose`
 <!-- END MYDEVSETUP DEV TOOLS -->

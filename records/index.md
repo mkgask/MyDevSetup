@@ -26,6 +26,7 @@
 - [dev-tools-019-typescript-workspace-bootstrap](dev-tools-019-typescript-workspace-bootstrap.md): TypeScript workspace and test-tool bootstrap
 - [dev-tools-020-podman-global-installation](dev-tools-020-podman-global-installation.md): Podman global installation
 - [dev-tools-021-podman-compose-installation](dev-tools-021-podman-compose-installation.md): Podman Compose provider installation
+- [dev-tools-022-podman-mise-executable-mismatch](dev-tools-022-podman-mise-executable-mismatch.md): Podman mise executable mismatch
 
 ## First setup
 - [first-setup-001-generic-dependencies](first-setup-001-generic-dependencies.md): Generic dependencies

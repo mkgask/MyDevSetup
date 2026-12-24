@@ -440,14 +440,16 @@ test_podman_global_route_mappings() {
 	assert_equal 'podman' "$(nix_package_for_tool podman)" 'Podman Nix package' || return 1
 	assert_equal 'podman' "$(proto_tool_for_tool podman)" 'Podman proto identifier' || return 1
 	assert_equal '--no-build' "$(proto_build_mode_for_tool podman)" 'Podman proto prebuilt mode' || return 1
-	assert_equal 'podman' "$(mise_tool_for_tool podman)" 'Podman mise identifier' || return 1
+	if mise_tool_for_tool podman >/dev/null 2>&1; then
+		fail_test 'Podman mise registry entry does not guarantee a podman executable'
+		return 1
+	fi
 	assert_equal 'podman' "$(asdf_plugin_for_tool podman)" 'Podman asdf plugin' || return 1
 
 	routes="$(available_routes_for_tool podman)"
-	assert_equal $'proto\nnix\nmise\nasdf\nbrew\nsystem\nskip' "$routes" 'Podman capability-checked routes' || return 1
+	assert_equal $'proto\nnix\nasdf\nbrew\nsystem\nskip' "$routes" 'Podman routes exclude mise without a podman executable guarantee' || return 1
 	assert_equal 'nix profile install nixpkgs#podman' "$(planned_install_command_for_route podman nix)" 'Podman Nix planned command' || return 1
 	assert_equal 'proto install podman latest --no-build --yes' "$(planned_install_command_for_route podman proto)" 'Podman proto planned command' || return 1
-	assert_equal 'mise install podman@latest' "$(planned_install_command_for_route podman mise)" 'Podman mise planned command' || return 1
 	assert_equal 'asdf install podman latest' "$(planned_install_command_for_route podman asdf)" 'Podman asdf planned command' || return 1
 	assert_equal 'brew install podman' "$(planned_install_command_for_route podman brew)" 'Podman Homebrew planned command' || return 1
 

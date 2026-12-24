@@ -298,10 +298,10 @@ decisions:
                 Podman は system 経路では apt-get、dnf、yum、pacman、zypper、apk の `podman` package、brew 経路では `podman` formulaを使う。
                 nix は read-only capability probe で `podman` attributeを確認する。proto は `podman` identifier の
                 `proto versions podman --json` probeが成功した場合だけ候補とし、`proto install podman latest --no-build --yes` で導入する。
-                mise は `podman` registry identifierの確認、asdf は既に登録済みの `podman` pluginの確認に成功した場合だけ候補とする。
+                mise はregistry identifierの存在だけではPodman routeを有効にせず、導入結果が要求コマンド `podman` を提供すると確認できる場合に限り候補とする。`podman-remote` は `podman` の代替として扱わない。asdf は既に登録済みの `podman` pluginの確認に成功した場合だけ候補とする。
                 official installer と uv-tool route は追加せず、global install は既存のglobal route制限に従う。Podman machine、runtime、shell設定の初期化は行わない。
               status: "✅️Implementation Approved"
-              link: "records/dev-tools-020-podman-global-installation.md"
+              link: "records/dev-tools-022-podman-mise-executable-mismatch.md"
               sub_decisions: []
             - id: installer-011-2-6-podman-compose-installation-mapping
               decision: >

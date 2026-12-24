@@ -570,7 +570,7 @@ proto_route_available() {
 
 mise_tool_candidates() {
 	case "$1" in
-		serena)
+		podman|serena)
 			return 1
 			;;
 		node)
