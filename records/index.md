@@ -24,6 +24,8 @@
 - [dev-tools-017-language-tool-modes](dev-tools-017-language-tool-modes.md): Language-tool install and init modes
 - [dev-tools-018-typescript-monorepo-init](dev-tools-018-typescript-monorepo-init.md): TypeScript monorepo root and child initialization
 - [dev-tools-019-typescript-workspace-bootstrap](dev-tools-019-typescript-workspace-bootstrap.md): TypeScript workspace and test-tool bootstrap
+- [dev-tools-020-podman-global-installation](dev-tools-020-podman-global-installation.md): Podman global installation
+- [dev-tools-021-podman-compose-installation](dev-tools-021-podman-compose-installation.md): Podman Compose provider installation
 
 ## First setup
 - [first-setup-001-generic-dependencies](first-setup-001-generic-dependencies.md): Generic dependencies

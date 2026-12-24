@@ -99,7 +99,7 @@ prepare_mock_environment() {
 install_failed_tool_stubs() {
 	local tool_name=""
 
-	for tool_name in python3 python ruby node nodejs rg rtk codegraph; do
+	for tool_name in python3 python ruby node nodejs podman podman-compose rg rtk codegraph; do
 		write_mock_command "$MOCK_BIN/$tool_name" 'exit 1'
 	done
 }
@@ -402,6 +402,138 @@ test_node_route_mappings() {
 	assert_contains 'install node latest --no-build --yes' "$MOCK_LOG" 'Node proto installation uses the prebuilt command' || return 1
 }
 
+test_podman_global_route_mappings() {
+	local routes=""
+	local global_routes=""
+	local expected_system_command=""
+
+	prepare_mock_environment podman-global-routes
+	write_mock_command "$MOCK_BIN/apt-get" 'exit 0'
+	write_mock_command "$MOCK_BIN/sudo" 'exit 0'
+	write_mock_command "$MOCK_BIN/brew" 'printf "brew %s\\n" "$*" >> "$MOCK_LOG"'
+	write_mock_command "$MOCK_BIN/nix" \
+		'if [[ "${1:-}" == "profile" && "${2:-}" == "install" && "${3:-}" == "--help" ]]; then exit 0; fi' \
+		'if [[ "${1:-}" == "eval" ]]; then [[ "$*" == *"nixpkgs#podman.name"* ]]; exit $?; fi' \
+		'exit 1'
+	write_mock_command "$MOCK_BIN/proto" \
+		'if [[ "${1:-}" == "install" && "${2:-}" == "--help" ]]; then exit 0; fi' \
+		'if [[ "${1:-}" == "versions" ]]; then [[ "${2:-}" == "podman" ]]; exit $?; fi' \
+		'if [[ "${1:-}" == "install" ]]; then printf "%s\\n" "$*" >> "$MOCK_LOG"; exit 0; fi' \
+		'exit 1'
+	write_mock_command "$MOCK_BIN/mise" \
+		'if [[ "${1:-}" != "registry" ]]; then exit 1; fi' \
+		'[[ "${2:-}" == "podman" ]]'
+	write_mock_command "$MOCK_BIN/asdf" \
+		'if [[ "${1:-}" == "plugin" && "${2:-}" == "list" ]]; then printf "%s\\n" podman; exit 0; fi' \
+		'exit 1'
+	source "$HELPER_PATH"
+
+	assert_equal $'python\nruby\nnode\npodman\npodman-compose\nrg\nrtk\ncodegraph\nuv\nserena' "$(printf '%s\n' "${TOOL_NAMES[@]}")" 'Podman tool order' || return 1
+	assert_equal 'podman' "$(tool_command_candidates podman)" 'Podman command name' || return 1
+	assert_equal 'podman' "$(system_package_for_tool podman apt-get)" 'Podman apt package' || return 1
+	assert_equal 'podman' "$(system_package_for_tool podman dnf)" 'Podman dnf package' || return 1
+	assert_equal 'podman' "$(system_package_for_tool podman yum)" 'Podman yum package' || return 1
+	assert_equal 'podman' "$(system_package_for_tool podman pacman)" 'Podman pacman package' || return 1
+	assert_equal 'podman' "$(system_package_for_tool podman zypper)" 'Podman zypper package' || return 1
+	assert_equal 'podman' "$(system_package_for_tool podman apk)" 'Podman apk package' || return 1
+	assert_equal 'podman' "$(system_package_for_tool podman brew)" 'Podman Homebrew formula' || return 1
+	assert_equal 'podman' "$(nix_package_for_tool podman)" 'Podman Nix package' || return 1
+	assert_equal 'podman' "$(proto_tool_for_tool podman)" 'Podman proto identifier' || return 1
+	assert_equal '--no-build' "$(proto_build_mode_for_tool podman)" 'Podman proto prebuilt mode' || return 1
+	assert_equal 'podman' "$(mise_tool_for_tool podman)" 'Podman mise identifier' || return 1
+	assert_equal 'podman' "$(asdf_plugin_for_tool podman)" 'Podman asdf plugin' || return 1
+
+	routes="$(available_routes_for_tool podman)"
+	assert_equal $'proto\nnix\nmise\nasdf\nbrew\nsystem\nskip' "$routes" 'Podman capability-checked routes' || return 1
+	assert_equal 'nix profile install nixpkgs#podman' "$(planned_install_command_for_route podman nix)" 'Podman Nix planned command' || return 1
+	assert_equal 'proto install podman latest --no-build --yes' "$(planned_install_command_for_route podman proto)" 'Podman proto planned command' || return 1
+	assert_equal 'mise install podman@latest' "$(planned_install_command_for_route podman mise)" 'Podman mise planned command' || return 1
+	assert_equal 'asdf install podman latest' "$(planned_install_command_for_route podman asdf)" 'Podman asdf planned command' || return 1
+	assert_equal 'brew install podman' "$(planned_install_command_for_route podman brew)" 'Podman Homebrew planned command' || return 1
+
+	if [[ "$EUID" -eq 0 ]]; then
+		expected_system_command='apt-get install -y podman'
+	else
+		expected_system_command='sudo apt-get install -y podman'
+	fi
+	assert_equal "$expected_system_command" "$(planned_install_command_for_route podman system)" 'Podman system planned command' || return 1
+
+	GLOBAL_INSTALL=1
+	global_routes="$(available_routes_for_tool podman)"
+	GLOBAL_INSTALL=0
+	assert_equal $'nix\nbrew\nsystem\nskip' "$global_routes" 'Podman global route filtering' || return 1
+	assert_equal 'brew install podman' "$(planned_install_command_for_route podman brew)" 'Podman global Homebrew command' || return 1
+	install_with_route podman brew
+	assert_contains 'brew install podman' "$MOCK_LOG" 'Podman Homebrew installation command' || return 1
+}
+
+test_podman_compose_global_route_mappings() {
+	local routes=""
+	local global_routes=""
+	local expected_system_command=""
+
+	prepare_mock_environment podman-compose-global-routes
+	write_mock_command "$MOCK_BIN/apt-get" 'exit 0'
+	write_mock_command "$MOCK_BIN/sudo" 'exit 0'
+	write_mock_command "$MOCK_BIN/brew" 'printf "brew %s\\n" "$*" >> "$MOCK_LOG"'
+	write_mock_command "$MOCK_BIN/nix" \
+		'if [[ "${1:-}" == "profile" && "${2:-}" == "install" && "${3:-}" == "--help" ]]; then exit 0; fi' \
+		'if [[ "${1:-}" == "eval" ]]; then [[ "$*" == *"nixpkgs#podman-compose.name"* ]]; exit $?; fi' \
+		'exit 1'
+	write_mock_command "$MOCK_BIN/proto" \
+		'if [[ "${1:-}" == "install" && "${2:-}" == "--help" ]]; then exit 0; fi' \
+		'if [[ "${1:-}" == "versions" ]]; then [[ "${2:-}" == "podman-compose" ]]; exit $?; fi' \
+		'exit 1'
+	write_mock_command "$MOCK_BIN/mise" \
+		'if [[ "${1:-}" != "registry" ]]; then exit 1; fi' \
+		'[[ "${2:-}" == "podman-compose" ]]'
+	write_mock_command "$MOCK_BIN/asdf" \
+		'if [[ "${1:-}" == "plugin" && "${2:-}" == "list" ]]; then printf "%s\\n" podman-compose; exit 0; fi' \
+		'exit 1'
+	source "$HELPER_PATH"
+
+	assert_equal $'python\nruby\nnode\npodman\npodman-compose\nrg\nrtk\ncodegraph\nuv\nserena' "$(printf '%s\n' "${TOOL_NAMES[@]}")" 'Podman Compose tool order' || return 1
+	assert_equal 'podman-compose' "$(tool_command_candidates podman-compose)" 'Podman Compose command name' || return 1
+	assert_equal 'podman-compose' "$(system_package_for_tool podman-compose apt-get)" 'Debian package mapping' || return 1
+	assert_equal 'podman-compose' "$(system_package_for_tool podman-compose dnf)" 'Fedora package mapping' || return 1
+	if system_package_for_tool podman-compose yum >/dev/null 2>&1; then
+		fail_test 'Podman Compose has no unverified yum mapping'
+		return 1
+	fi
+	assert_equal 'podman-compose' "$(system_package_for_tool podman-compose brew)" 'Homebrew formula mapping' || return 1
+	assert_equal 'podman-compose' "$(nix_package_for_tool podman-compose)" 'Nix package mapping' || return 1
+	assert_equal 'podman-compose' "$(proto_tool_for_tool podman-compose)" 'proto identifier' || return 1
+	assert_equal '--no-build' "$(proto_build_mode_for_tool podman-compose)" 'proto prebuilt mode' || return 1
+	assert_equal 'podman-compose' "$(mise_tool_for_tool podman-compose)" 'mise identifier' || return 1
+	assert_equal 'podman-compose' "$(asdf_plugin_for_tool podman-compose)" 'asdf plugin' || return 1
+	if official_installer_url_for_tool podman-compose >/dev/null 2>&1; then
+		fail_test 'Podman Compose has no official installer route'
+		return 1
+	fi
+
+	routes="$(available_routes_for_tool podman-compose)"
+	assert_equal $'proto\nnix\nmise\nasdf\nbrew\nsystem\nskip' "$routes" 'capability-checked provider routes' || return 1
+	assert_equal 'nix profile install nixpkgs#podman-compose' "$(planned_install_command_for_route podman-compose nix)" 'Nix planned command' || return 1
+	assert_equal 'proto install podman-compose latest --no-build --yes' "$(planned_install_command_for_route podman-compose proto)" 'proto planned command' || return 1
+	assert_equal 'mise install podman-compose@latest' "$(planned_install_command_for_route podman-compose mise)" 'mise planned command' || return 1
+	assert_equal 'asdf install podman-compose latest' "$(planned_install_command_for_route podman-compose asdf)" 'asdf planned command' || return 1
+	assert_equal 'brew install podman-compose' "$(planned_install_command_for_route podman-compose brew)" 'Homebrew planned command' || return 1
+
+	if [[ "$EUID" -eq 0 ]]; then
+		expected_system_command='apt-get install -y podman-compose'
+	else
+		expected_system_command='sudo apt-get install -y podman-compose'
+	fi
+	assert_equal "$expected_system_command" "$(planned_install_command_for_route podman-compose system)" 'system planned command' || return 1
+
+	GLOBAL_INSTALL=1
+	global_routes="$(available_routes_for_tool podman-compose)"
+	GLOBAL_INSTALL=0
+	assert_equal $'nix\nbrew\nsystem\nskip' "$global_routes" 'global provider routes' || return 1
+	install_with_route podman-compose brew
+	assert_contains 'brew install podman-compose' "$MOCK_LOG" 'execute Homebrew formula install' || return 1
+}
+
 test_proto_capability_probe_and_fallback() {
 	local routes=""
 	local proto_versions_calls=""
@@ -524,13 +656,15 @@ test_interactive_install_and_failure_continuation() {
 	install_failed_tool_stubs
 	prepare_install_mocks
 
-	output="$(run_helper_with_inputs $'1\nsystem\n1\n1\nofficial\n1\n1\n1\n')"
+	output="$(run_helper_with_inputs $'1\nsystem\n1\n1\n1\n1\nofficial\n1\n1\n1\n')"
 	prompt_count="$(grep -o 'Choose an installation method' <<< "$output" | wc -l)"
-	assert_equal '8' "$prompt_count" 'prompt exactly once per missing tool' || return 1
+	assert_equal '10' "$prompt_count" 'prompt exactly once per missing tool' || return 1
 	assert_contains 'Development-tool summary:' "$MOCK_ROOT/output.log.stdout" 'print final summary' || return 1
 	assert_contains '- `python`: `python3`' "$MOCK_AGENTS" 'record installed python' || return 1
 	assert_contains '- `ruby`: `ruby`' "$MOCK_AGENTS" 'record installed ruby' || return 1
 	assert_contains '- `node`: `node`' "$MOCK_AGENTS" 'record installed Node' || return 1
+			assert_contains '- `podman`: `podman`' "$MOCK_AGENTS" 'record installed Podman' || return 1
+			assert_contains '- `podman-compose`: `podman-compose`' "$MOCK_AGENTS" 'record installed Podman Compose' || return 1
 	assert_contains '- `ripgrep`: `rg` - Fast Rust line-oriented recursive regex search; respects .gitignore and skips hidden/binary files by default. Use rg -uuu to disable filtering.' "$MOCK_AGENTS" 'record installed ripgrep description' || return 1
 	assert_contains '- `rtk`: `rtk` - High-performance output-filtering/compression proxy for LLM context. Use rtk --help; useful subcommands include ls, tree, read, git, psql, pnpm, json, env, find, diff, log, grep, and npx.' "$MOCK_AGENTS" 'record installed rtk description' || return 1
 	assert_contains '- `codegraph`: `codegraph` - Maps code to tests, breakage, affected flows, and business-logic risk.' "$MOCK_AGENTS" 'record installed CodeGraph description' || return 1
@@ -545,7 +679,7 @@ test_interactive_install_and_failure_continuation() {
 	DEV_TOOLS_DEBUG=1
 	export DEV_TOOLS_DEBUG
 
-	if output="$(run_helper_with_inputs $'system\nsystem\nsystem\nsystem\nofficial\nofficial\nofficial\nuv-tool\n')"; then
+	if output="$(run_helper_with_inputs $'system\nsystem\nsystem\nsystem\nsystem\nsystem\nofficial\nofficial\nofficial\nuv-tool\n')"; then
 		helper_status=0
 	else
 		helper_status="$?"
@@ -584,7 +718,7 @@ test_uv_dependency_failure() {
 	MOCK_FAIL_TOOL=uv
 	export MOCK_FAIL_TOOL
 
-	if output="$(run_helper_with_inputs $'skip\nskip\nskip\nskip\nskip\nskip\nofficial\nskip\n')"; then
+	if output="$(run_helper_with_inputs $'skip\nskip\nskip\nskip\nskip\nskip\nskip\nskip\nofficial\nskip\n')"; then
 		helper_status=0
 	else
 		helper_status="$?"
@@ -612,7 +746,7 @@ test_debug_flag_and_verification_failure() {
 		'printf "%s\\n" "#!/usr/bin/env bash" "exit 7" > "$MOCK_BIN/$package_name"' \
 		'chmod +x "$MOCK_BIN/$package_name"'
 
-	if output="$(run_helper_with_inputs $'skip\nsystem\nskip\nskip\nskip\nskip\nskip\nskip\n' --debug)"; then
+	if output="$(run_helper_with_inputs $'skip\nsystem\nskip\nskip\nskip\nskip\nskip\nskip\nskip\n' --debug)"; then
 		helper_status=0
 	else
 		helper_status="$?"
@@ -783,7 +917,7 @@ test_dry_run_mode() {
 		'if [[ "${1:-}" == "eval" ]]; then exit 0; fi' \
 		'exit 1'
 
-	if output="$(run_helper_with_inputs $'brew\nsystem\nsystem\nsystem\nofficial\nskip\nofficial\nskip\n' install --dry-run)"; then
+	if output="$(run_helper_with_inputs $'brew\nsystem\nsystem\nsystem\nsystem\nsystem\nofficial\nskip\nofficial\nskip\n' install --dry-run)"; then
 		helper_status=0
 	else
 		helper_status="$?"
@@ -945,6 +1079,8 @@ test_status_mode() {
 	assert_contains 'nix        unavailable' "$MOCK_ROOT/output.log" 'status reports package manager version failure' || return 1
 	assert_contains 'command: nix --version' "$MOCK_ROOT/output.log" 'status preserves package manager diagnostics' || return 1
 	assert_contains 'rg         unavailable' "$MOCK_ROOT/output.log" 'status reports unavailable rg' || return 1
+	assert_contains 'podman     unavailable' "$MOCK_ROOT/output.log" 'status reports unavailable Podman' || return 1
+	assert_contains 'podman-compose unavailable' "$MOCK_ROOT/output.log" 'status reports unavailable provider' || return 1
 	assert_contains 'rtk        unavailable' "$MOCK_ROOT/output.log" 'status reports version failure' || return 1
 	assert_contains 'codegraph  unavailable' "$MOCK_ROOT/output.log" 'status reports missing codegraph' || return 1
 	assert_contains 'serena     unavailable' "$MOCK_ROOT/output.log" 'status reports missing Serena' || return 1
@@ -964,7 +1100,7 @@ test_status_mode() {
 	rm -f "$agents_snapshot"
 
 	prepare_mock_environment status-available
-	for command_name in python3 ruby node rg rtk codegraph uv serena; do
+	for command_name in python3 ruby node podman podman-compose rg rtk codegraph uv serena; do
 		write_mock_command "$MOCK_BIN/$command_name" \
 			'if [[ "${1:-}" == "--version" ]]; then exit 0; fi' \
 			'exit 1'
@@ -984,6 +1120,8 @@ test_status_mode() {
 	assert_not_contains 'python     unavailable' "$MOCK_ROOT/output.log" 'python is available' || return 1
 	assert_not_contains 'ruby       unavailable' "$MOCK_ROOT/output.log" 'ruby is available' || return 1
 	assert_not_contains 'node       unavailable' "$MOCK_ROOT/output.log" 'Node is available' || return 1
+	assert_not_contains 'podman     unavailable' "$MOCK_ROOT/output.log" 'Podman is available' || return 1
+	assert_not_contains 'podman-compose unavailable' "$MOCK_ROOT/output.log" 'Podman Compose is available' || return 1
 	assert_not_contains 'rg         unavailable' "$MOCK_ROOT/output.log" 'rg is available' || return 1
 	assert_not_contains 'rtk        unavailable' "$MOCK_ROOT/output.log" 'rtk is available' || return 1
 	assert_not_contains 'codegraph  unavailable' "$MOCK_ROOT/output.log" 'codegraph is available' || return 1
@@ -1093,7 +1231,7 @@ test_default_route_and_skip_selection() {
 	install_failed_tool_stubs
 	prepare_install_mocks
 
-	output="$(run_helper_with_inputs $'\n\n\nskip\n\nskip\nskip\nskip\n')"
+	output="$(run_helper_with_inputs $'\n\n\n\n\nskip\n\nskip\nskip\nskip\n')"
 	assert_contains 'python     installed' "$MOCK_ROOT/output.log.stdout" 'blank input selects python default' || return 1
 	assert_contains 'ruby       installed' "$MOCK_ROOT/output.log.stdout" 'blank input selects ruby default' || return 1
 	assert_contains 'node       installed' "$MOCK_ROOT/output.log.stdout" 'blank input selects Node default' || return 1
@@ -1174,7 +1312,7 @@ test_post_install_proto_activation() {
 	prepare_install_mocks
 	write_proto_post_install_mocks
 
-	if output="$(run_helper_with_inputs $'skip\nproto\nskip\nskip\nskip\nskip\nskip\nskip\n')"; then
+	if output="$(run_helper_with_inputs $'skip\nproto\nskip\nskip\nskip\nskip\nskip\nskip\nskip\n')"; then
 		helper_status=0
 	else
 		helper_status="$?"
@@ -1209,7 +1347,7 @@ test_post_install_mise_activation() {
 	prepare_install_mocks
 	write_mise_post_install_mocks
 
-	if output="$(run_helper_with_inputs $'skip\nskip\nskip\nmise\nskip\nskip\nskip\nskip\n')"; then
+	if output="$(run_helper_with_inputs $'skip\nskip\nskip\nskip\nskip\nmise\nskip\nskip\nskip\nskip\n')"; then
 		helper_status=0
 	else
 		helper_status="$?"
@@ -1238,7 +1376,7 @@ test_post_install_setup_failure() {
 	MOCK_FAIL_POST_SETUP=proto-pin
 	export MOCK_FAIL_POST_SETUP
 
-	if output="$(run_helper_with_inputs $'skip\nproto\nskip\nskip\nskip\nskip\nskip\nskip\n')"; then
+	if output="$(run_helper_with_inputs $'skip\nproto\nskip\nskip\nskip\nskip\nskip\nskip\nskip\n')"; then
 		helper_status=0
 	else
 		helper_status="$?"
@@ -1330,6 +1468,8 @@ run_test 'route filtering' test_route_filtering
 run_test 'explicit brew route' test_brew_route_is_explicit
 run_test 'manager capability probes' test_manager_capability_probes
 run_test 'Node route mappings' test_node_route_mappings
+run_test 'Podman global route mappings' test_podman_global_route_mappings
+run_test 'Podman Compose global route mappings' test_podman_compose_global_route_mappings
 run_test 'proto capability probe and fallback' test_proto_capability_probe_and_fallback
 run_test 'no empty AGENTS.md' test_no_empty_agents_file
 run_test 'AGENTS.md managed block' test_agents_block_is_additive_idempotent_and_migrates_descriptions

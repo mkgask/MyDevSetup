@@ -5,13 +5,15 @@ set -euo pipefail
 # ---
 # Foundation State
 
-TOOL_NAMES=(python ruby node rg rtk codegraph uv serena)
+TOOL_NAMES=(python ruby node podman podman-compose rg rtk codegraph uv serena)
 PACKAGE_MANAGER_NAMES=(apt-get dnf yum pacman zypper apk nix proto mise asdf brew)
 
 declare -A TOOL_COMMANDS=(
 	[python]="python3"
 	[ruby]="ruby"
 	[node]="node"
+	[podman]="podman"
+	[podman-compose]="podman-compose"
 	[rg]="rg"
 	[rtk]="rtk"
 	[codegraph]="codegraph"
@@ -191,7 +193,7 @@ tool_command_candidates() {
 		node)
 			printf '%s\n' node nodejs
 			;;
-		ruby|rg|rtk|codegraph|uv|serena)
+		ruby|podman|podman-compose|rg|rtk|codegraph|uv|serena)
 			printf '%s\n' "${TOOL_COMMANDS[$tool_name]}"
 			;;
 		*)
@@ -342,6 +344,12 @@ system_package_for_tool() {
 		node:brew)
 			printf '%s' node
 			;;
+		podman:*)
+			printf '%s' podman
+			;;
+		podman-compose:apt-get|podman-compose:dnf|podman-compose:brew)
+			printf '%s' podman-compose
+			;;
 		ruby:*)
 			printf '%s' ruby
 			;;
@@ -359,7 +367,7 @@ system_route_available() {
 	local manager_name=""
 
 	case "$tool_name" in
-		python|ruby|node|rg)
+		python|ruby|node|podman|podman-compose|rg)
 			manager_name="$(find_system_package_manager)" || return 1
 			system_package_for_tool "$tool_name" "$manager_name" >/dev/null
 			;;
@@ -497,7 +505,7 @@ proto_build_mode_for_tool() {
 		ruby)
 			printf '%s' '--build'
 			;;
-		python|node|rg|rtk|codegraph|uv)
+		python|node|podman|podman-compose|rg|rtk|codegraph|uv)
 			printf '%s' '--no-build'
 			;;
 		*)
@@ -781,7 +789,7 @@ available_routes_for_tool() {
 
 default_route_for_tool() {
 	case "$1" in
-		python|ruby|node|rg|rtk|codegraph|uv)
+		python|ruby|node|podman|podman-compose|rg|rtk|codegraph|uv)
 			printf '%s' proto
 			;;
 		serena)

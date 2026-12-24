@@ -182,7 +182,7 @@ prepare_fixture() {
 		'if [[ "$*" != *mkgask/dodkit* ]]; then exit 1; fi' \
 		'cat "$FIXTURE_ROOT/dodkit.sh"'
 
-	for tool_name in python3 ruby node rg rtk codegraph uv serena; do
+	for tool_name in python3 ruby node podman podman-compose rg rtk codegraph uv serena; do
 		write_mock_command "$MOCK_BIN/$tool_name" \
 			'if [[ "${1:-}" == "--version" ]]; then exit 0; fi' \
 			'exit 0'
@@ -330,6 +330,8 @@ test_existing_assets_updated_by_default_and_helper_overwritten() {
 	assert_contains '<!-- BEGIN MYDEVSETUP DEV TOOLS -->' "$TARGET_ROOT/AGENTS.md" 'default ask policy should update AGENTS.md without a TTY' || return 1
 	assert_contains '- `python`: `python3`' "$TARGET_ROOT/AGENTS.md" 'record existing Python installation in AGENTS.md' || return 1
 	assert_contains '- `ruby`: `ruby`' "$TARGET_ROOT/AGENTS.md" 'record existing Ruby installation in AGENTS.md' || return 1
+	assert_contains '- `podman`: `podman`' "$TARGET_ROOT/AGENTS.md" 'record existing Podman installation in AGENTS.md' || return 1
+	assert_contains '- `podman-compose`: `podman-compose`' "$TARGET_ROOT/AGENTS.md" 'record existing Podman Compose installation in AGENTS.md' || return 1
 	assert_contains '- `ripgrep`: `rg` - Fast Rust line-oriented recursive regex search; respects .gitignore and skips hidden/binary files by default. Use rg -uuu to disable filtering.' "$TARGET_ROOT/AGENTS.md" 'record existing ripgrep installation in AGENTS.md' || return 1
 	assert_contains '- `rtk`: `rtk` - High-performance output-filtering/compression proxy for LLM context. Use rtk --help; useful subcommands include ls, tree, read, git, psql, pnpm, json, env, find, diff, log, grep, and npx.' "$TARGET_ROOT/AGENTS.md" 'record existing RTK installation in AGENTS.md' || return 1
 	assert_contains '- `codegraph`: `codegraph` - Maps code to tests, breakage, affected flows, and business-logic risk.' "$TARGET_ROOT/AGENTS.md" 'record existing CodeGraph installation in AGENTS.md' || return 1
@@ -383,6 +385,7 @@ test_overwrite_yes_updates_local_assets_and_forwards_policy() {
 	assert_contains '<!-- BEGIN MYDEVSETUP DEV TOOLS -->' "$TARGET_ROOT/AGENTS.md" 'overwrite=yes should update AGENTS.md' || return 1
 	assert_contains '- `python`: `python3`' "$TARGET_ROOT/AGENTS.md" 'overwrite=yes should record existing Python installation' || return 1
 	assert_contains '- `ruby`: `ruby`' "$TARGET_ROOT/AGENTS.md" 'overwrite=yes should record existing Ruby installation' || return 1
+	assert_contains '- `podman-compose`: `podman-compose`' "$TARGET_ROOT/AGENTS.md" 'overwrite=yes should record existing Podman Compose installation' || return 1
 	cmp -s "$SOURCE_ROOT/templates/.docs/PRINCIPLES.md" "$TARGET_ROOT/.docs/PRINCIPLES.md" || fail_test 'overwrite=yes should update PRINCIPLES.md' || return 1
 	cmp -s "$SOURCE_ROOT/templates/language-tools.sh" "$TARGET_ROOT/.dev/language-tools.sh" || fail_test 'overwrite=yes should update the project language helper' || return 1
 	assert_contains '--overwrite' "$DODKIT_LOG" 'forward overwrite option to DODKit' || return 1
