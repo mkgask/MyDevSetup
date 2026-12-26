@@ -41,4 +41,6 @@
 - `python`: `python3`
 - `node`: `node`
 - `ShellCheck`: `templates/bin/shellcheck` - Use it to lint shell scripts when relevant.
+- `podman`: `podman`
+- `podman-compose`: `podman-compose`
 <!-- END MYDEVSETUP DEV TOOLS -->
