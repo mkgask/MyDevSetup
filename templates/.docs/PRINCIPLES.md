@@ -15,6 +15,36 @@ However, anything that should be ethically prohibited remains prohibited regardl
 
 
 ---
+# SIMPLE IS SMART
+
+**Slogan:** Simple is smart.
+
+## Principles
+
+- Prefer the simplest solution that satisfies the requirements.
+- Avoid excessive abstraction, indirection, and dependencies.
+- Prefer readability and maintainability over cleverness.
+- Minimize code, but never sacrifice correctness or security for fewer lines.
+- Minimize unnecessary code, not code needed for clarity, correctness, or the required architecture.
+
+## Rules
+
+- Do not add defensive checks for conditions that cannot occur under the established contracts.
+- Do not introduce additional layers without a concrete justification.
+- Preserve the required modular architecture; avoid adding structure beyond what the requirements justify.
+- Do not duplicate existing functionality.
+- Keep implementations focused on their actual responsibilities.
+
+## In professional practice, what holds value is not "impressive" code, but rather appropriate code that fulfills the requirements.
+
+- If 100 lines of code suffice, use 100 lines.
+- If an existing function can do the job, do not create a new class.
+- If a simple conditional branch is enough, do not introduce design patterns.
+- Write necessary and sufficient tests; do not create tests for the sake of testing.
+
+
+
+---
 # Documents
 
 - All documentation regarding thought processes and development must essentially be written in English.
@@ -104,8 +134,8 @@ entrypoint         # Loads bootstrap and starts the application
 # Tests
 
 - Primarily implement unit tests and E2E tests, implementing other types of tests as needed.
-- For unit tests, implement multiple test cases covering both success and failure scenarios, encompassing all conceivable patterns.
-- Similarly, for E2E tests, implement multiple test cases covering both success and failure scenarios, encompassing all conceivable patterns.
+- For unit tests, cover relevant success and failure scenarios, and verify that behavior not intended to change remains unchanged in the next broader scope beyond the directly affected area.
+- Similarly, for E2E tests, cover relevant end-to-end scenarios, and verify that behavior not intended to change remains unchanged in the next broader scope beyond the directly affected area.
 - Ensure that manual smoke tests can also be performed whenever possible.
 - Use `example.test` for the test domain and `@example.test` for the email domain.
 - If additional domains are required for testing, use `.test` as the TLD.
@@ -126,5 +156,6 @@ entrypoint         # Loads bootstrap and starts the application
 - All logs not classified as internal processing, diagnostic information, audit records, or user operation logs are sent to the system logs.
 - Audit records are sent to the system logs, even if triggered by a user operation.
 - User operation log content includes only the operation performed and its result; common metadata required for the standard log format remains available. `🟦USER` records and results of successful user operations are sent to the user operation logs. For errors caused by user operations, the operation and failure result are sent to the user operation logs, while diagnostic records are sent to the system logs. `🟦USER` logs are not written to the system logs; the output destination is not determined solely by the log level.
+
 
 
